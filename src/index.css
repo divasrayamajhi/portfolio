@@ -142,48 +142,19 @@ body {
 /* Individual letter rules */
 .bouncy-container .name-line .bouncy-letter {
   display: inline-block;
-  transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275),
-    margin 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275),
-    color 0.3s ease;
   color: var(--text-primary, #ffffff);
   cursor: default;
   user-select: none;
   -webkit-user-select: none;
-  transform: translate3d(0, 0, 0);
+  will-change: transform;
 }
 
-/* 5-second repeating idle wave (longhand preserves per-letter --bouncy-delay on iOS/Android) */
-.bouncy-container.bouncy-wave-medium .name-line .bouncy-letter {
-  animation-name: idleWave;
-  animation-duration: 5s;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
-  animation-fill-mode: both;
-  animation-delay: var(--bouncy-delay, 0s);
-}
-
-.bouncy-container.bouncy-wave-subtle .name-line .bouncy-letter {
-  animation-name: idleWaveSubtle;
-  animation-duration: 5s;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
-  animation-fill-mode: both;
-  animation-delay: var(--bouncy-delay, 0s);
-}
-
-.bouncy-container.bouncy-wave-vivid .name-line .bouncy-letter {
-  animation-name: idleWaveVivid;
-  animation-duration: 5s;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
-  animation-fill-mode: both;
-  animation-delay: var(--bouncy-delay, 0s);
-}
-
-/* Hover interactions scoped to pointer devices so touch taps never freeze the wave on mobile */
+/* Hover interactions scoped to pointer devices so touch taps never freeze or fight the wave on mobile */
 @media (hover: hover) and (pointer: fine) {
-  .bouncy-container:hover .name-line .bouncy-letter {
-    animation-name: none;
+  .bouncy-container .name-line .bouncy-letter {
+    transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275),
+      margin 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275),
+      color 0.3s ease;
   }
 
   /* Signature hover effect (Desktop) */
@@ -223,56 +194,15 @@ body {
   }
 }
 
-/* Idle wave keyframes (lasts ~0.75s out of 5s total, GPU-accelerated for mobile Safari & Chrome) */
-@keyframes idleWave {
-  0%,
-  15%,
-  100% {
-    transform: translate3d(0, 0, 0);
-    color: var(--text-primary, #ffffff);
-  }
-  7.5% {
-    transform: translate3d(0, -8px, 0);
-    color: var(--kinetic-wave-color, #7b5cf0);
-  }
-}
-
-@keyframes idleWaveSubtle {
-  0%,
-  15%,
-  100% {
-    transform: translate3d(0, 0, 0);
-    color: var(--text-primary, #ffffff);
-  }
-  7.5% {
-    transform: translate3d(0, -5px, 0);
-    color: var(--kinetic-wave-color, #7b5cf0);
-  }
-}
-
-@keyframes idleWaveVivid {
-  0%,
-  15%,
-  100% {
-    transform: translate3d(0, 0, 0);
-    color: var(--text-primary, #ffffff);
-  }
-  7.5% {
-    transform: translate3d(0, -13px, 0);
-    color: var(--kinetic-wave-color, #7b5cf0);
-  }
-}
-
 /* Responsive breakpoint (Mobile Devices) */
 @media (max-width: 767px) {
   .bouncy-container .name-line {
-    font-size: calc(var(--bouncy-mobile-size, 32px) * var(--bouncy-scale, 1));
+    font-size: calc(clamp(22px, 7.6vw, var(--bouncy-mobile-size, 32px)) * var(--bouncy-scale, 1));
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .halo-orbit-ring,
-  .bouncy-container .name-line .bouncy-letter {
+  .halo-orbit-ring {
     animation: none !important;
   }
   html {

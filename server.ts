@@ -115,14 +115,12 @@ const ALLOWED_MIME_TO_EXT: Record<string, string> = {
 };
 
 function resolveUploadExt(mimetype: string, originalname: string): string | null {
-  if (ALLOWED_MIME_TO_EXT[mimetype]) {
-    return ALLOWED_MIME_TO_EXT[mimetype];
+  const baseMime = (mimetype || '').split(';')[0].trim().toLowerCase();
+  if (ALLOWED_MIME_TO_EXT[baseMime]) {
+    return ALLOWED_MIME_TO_EXT[baseMime];
   }
   const lowerName = (originalname || '').toLowerCase();
-  if (
-    lowerName.endsWith('.json') &&
-    (mimetype === '' || mimetype === 'text/plain' || mimetype === 'application/octet-stream')
-  ) {
+  if (lowerName.endsWith('.json')) {
     return '.json';
   }
   return null;
@@ -198,7 +196,6 @@ app.get('/uploads/:filename', (req, res) => {
   if (ext === '.pdf') {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'inline');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; object-src 'self'");
   } else if (ext === '.json') {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");

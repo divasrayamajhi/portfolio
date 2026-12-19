@@ -45,14 +45,12 @@ const ALLOWED_MIME_TO_EXT: Record<string, string> = {
 };
 
 function resolveEdgeUploadExt(file: File): string | null {
-  if (ALLOWED_MIME_TO_EXT[file.type]) {
-    return ALLOWED_MIME_TO_EXT[file.type];
+  const baseMime = (file.type || '').split(';')[0].trim().toLowerCase();
+  if (ALLOWED_MIME_TO_EXT[baseMime]) {
+    return ALLOWED_MIME_TO_EXT[baseMime];
   }
   const lowerName = (file.name || '').toLowerCase();
-  if (
-    lowerName.endsWith('.json') &&
-    (file.type === '' || file.type === 'text/plain' || file.type === 'application/octet-stream')
-  ) {
+  if (lowerName.endsWith('.json')) {
     return '.json';
   }
   return null;

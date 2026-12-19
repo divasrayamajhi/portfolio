@@ -2213,8 +2213,8 @@ export function AdminDashboard({
                   value=""
                   onChange={() => fetchMediaLibrary()}
                   authToken={authToken}
-                  accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,application/pdf"
-                  hint="Max 50MB · JPG, PNG, WebP, GIF, MP4, WebM, PDF"
+                  accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,application/pdf,application/json,.json"
+                  hint="Max 50MB · JPG, PNG, WebP, GIF, MP4, WebM, PDF, JSON"
                 />
               </div>
 
@@ -2242,7 +2242,11 @@ export function AdminDashboard({
                             className="w-full h-full object-cover"
                           />
                         ) : file.kind === 'document' ? (
-                          <span className="text-xs font-mono text-violet-300 uppercase">PDF Document</span>
+                          <span className="text-xs font-mono text-violet-300 uppercase">
+                            {file.filename.toLowerCase().endsWith('.json')
+                              ? 'JSON Animation'
+                              : 'PDF Document'}
+                          </span>
                         ) : (
                           <img
                             src={file.url}

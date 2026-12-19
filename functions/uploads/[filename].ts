@@ -42,14 +42,13 @@ export async function onRequestGet(context: CfPagesContext): Promise<Response> {
     'Content-Type': contentType,
     'Cache-Control': 'public, max-age=31536000, immutable',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': isPdf
-      ? "default-src 'none'; object-src 'self'"
-      : isJson
-        ? "default-src 'none'; sandbox"
-        : "default-src 'none'; img-src 'self'; media-src 'self'; sandbox",
   };
   if (isPdf) {
     headers['Content-Disposition'] = 'inline';
+  } else {
+    headers['Content-Security-Policy'] = isJson
+      ? "default-src 'none'; sandbox"
+      : "default-src 'none'; img-src 'self'; media-src 'self'; sandbox";
   }
 
   return new Response(result.value, {

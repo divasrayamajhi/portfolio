@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { TextStyleConfig } from '../../types/portfolio.ts';
 import { getFontStack, getSafeHref } from '../../utils/themeStyle.ts';
 
@@ -29,15 +29,111 @@ export function KineticText({
   interactive = false,
 }: KineticTextProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const containerRef = useRef<HTMLElement | null>(null);
+  const animationsRef = useRef<Animation[]>([]);
+  const mouseHoveredRef = useRef(false);
 
   const Tag = as;
 
-  // Mode 1: Replace text with an uploaded custom wordmark/graphic image
-  if (
+  const isImageReplace =
     styleConfig.textMode === 'image_replace' &&
-    styleConfig.imageUrl &&
-    !imgFailed
-  ) {
+    Boolean(styleConfig.imageUrl) &&
+    !imgFailed;
+
+  const shouldRunBouncy =
+    !isImageReplace &&
+    interactive &&
+    (styleConfig.hoverEffect !== 'none' || styleConfig.idleWave);
+
+  const isImageFill =
+    styleConfig.textMode === 'image_fill' && Boolean(styleConfig.imageUrl);
+
+  const stopWaveAnimations = useCallback(() => {
+    for (const anim of animationsRef.current) {
+      try {
+        anim.cancel();
+      } catch {
+        // Ignore already finished animations
+      }
+    }
+    animationsRef.current = [];
+  }, []);
+
+  const startWaveAnimations = useCallback(() => {
+    stopWaveAnimations();
+    const container = containerRef.current;
+    if (!container || !shouldRunBouncy || !styleConfig.idleWave || mouseHoveredRef.current) {
+      return;
+    }
+
+    const liftPx =
+      styleConfig.waveIntensity === 'vivid'
+        ? -13
+        : styleConfig.waveIntensity === 'subtle'
+          ? -5
+          : -8;
+
+    const computedBaseColor = getComputedStyle(container).color || '#ffffff';
+    const waveColor = styleConfig.hoverColor || '#7B5CF0';
+    const lineNodes = container.querySelectorAll<HTMLElement>('.name-line');
+    const created: Animation[] = [];
+
+    lineNodes.forEach((lineEl) => {
+      const letterNodes = lineEl.querySelectorAll<HTMLElement>('.bouncy-letter');
+      letterNodes.forEach((letterEl, idx) => {
+        if (typeof letterEl.animate !== 'function') return;
+        const keyframes: Keyframe[] = isImageFill
+          ? [
+              { transform: 'translate3d(0, 0px, 0)', offset: 0 },
+              { transform: `translate3d(0, ${liftPx}px, 0)`, offset: 0.075 },
+              { transform: 'translate3d(0, 0px, 0)', offset: 0.15 },
+              { transform: 'translate3d(0, 0px, 0)', offset: 1 },
+            ]
+          : [
+              { transform: 'translate3d(0, 0px, 0)', color: computedBaseColor, offset: 0 },
+              { transform: `translate3d(0, ${liftPx}px, 0)`, color: waveColor, offset: 0.075 },
+              { transform: 'translate3d(0, 0px, 0)', color: computedBaseColor, offset: 0.15 },
+              { transform: 'translate3d(0, 0px, 0)', color: computedBaseColor, offset: 1 },
+            ];
+
+        const anim = letterEl.animate(keyframes, {
+          duration: 5000,
+          delay: idx * 100,
+          iterations: Infinity,
+          easing: 'ease-in-out',
+        });
+        created.push(anim);
+      });
+    });
+
+    animationsRef.current = created;
+  }, [
+    isImageFill,
+    shouldRunBouncy,
+    stopWaveAnimations,
+    styleConfig.hoverColor,
+    styleConfig.idleWave,
+    styleConfig.waveIntensity,
+  ]);
+
+  const linesKey = lines.join('\n');
+
+  useEffect(() => {
+    if (!shouldRunBouncy || !styleConfig.idleWave) {
+      stopWaveAnimations();
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      startWaveAnimations();
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      stopWaveAnimations();
+    };
+  }, [shouldRunBouncy, styleConfig.idleWave, linesKey, baseColor, startWaveAnimations, stopWaveAnimations]);
+
+  // Mode 1: Replace text with an uploaded custom wordmark/graphic image
+  if (isImageReplace) {
     const justify =
       align === 'center'
         ? 'justify-center'
@@ -70,8 +166,6 @@ export function KineticText({
       ? `${scale}em`
       : undefined;
 
-  const isImageFill =
-    styleConfig.textMode === 'image_fill' && Boolean(styleConfig.imageUrl);
   const safeFillUrl = isImageFill ? getSafeHref(styleConfig.imageUrl) : '';
 
   const imageFillStyles: CSSProperties =
@@ -87,9 +181,6 @@ export function KineticText({
       : {};
 
   // Non-interactive mode (default for all site headings, labels, and body copy)
-  const shouldRunBouncy =
-    interactive && (styleConfig.hoverEffect !== 'none' || styleConfig.idleWave);
-
   if (!shouldRunBouncy) {
     const staticStyle: CSSProperties = {
       fontFamily: fontStack,
@@ -130,18 +221,11 @@ export function KineticText({
           ? 'bouncy-hover-stretch'
           : '';
 
-  const waveClass = styleConfig.idleWave
-    ? styleConfig.waveIntensity === 'vivid'
-      ? 'bouncy-wave-vivid'
-      : styleConfig.waveIntensity === 'subtle'
-        ? 'bouncy-wave-subtle'
-        : 'bouncy-wave-medium'
-    : '';
-
   const bouncyStyle: CSSProperties = {
     fontFamily: fontStack,
     letterSpacing: `${styleConfig.letterSpacing ?? 0}em`,
     lineHeight: styleConfig.lineHeight || 1.05,
+    color: baseColor,
     '--kinetic-base-color': baseColor,
     '--kinetic-wave-color': styleConfig.hoverColor || '#7B5CF0',
     '--bouncy-scale': scale,
@@ -151,12 +235,26 @@ export function KineticText({
 
   return (
     <Tag
-      className={`bouncy-container ${alignClass} ${hoverClass} ${waveClass} ${className}`}
+      ref={(node: HTMLElement | null) => {
+        containerRef.current = node;
+      }}
+      onPointerEnter={(e) => {
+        if (e.pointerType === 'mouse') {
+          mouseHoveredRef.current = true;
+          stopWaveAnimations();
+        }
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'mouse') {
+          mouseHoveredRef.current = false;
+          startWaveAnimations();
+        }
+      }}
+      className={`bouncy-container ${alignClass} ${hoverClass} ${className}`}
       style={bouncyStyle}
     >
       {lines.map((line, lineIdx) => {
         const chars = Array.from(line);
-        let letterIndex = 0;
 
         return (
           <span key={lineIdx} className="name-line">
@@ -174,21 +272,12 @@ export function KineticText({
                 );
               }
 
-              const delaySec = (letterIndex * 0.1).toFixed(1);
-              letterIndex += 1;
-
               return (
                 <span
                   key={`${lineIdx}-${charIdx}`}
                   data-cursor="letter"
                   className="bouncy-letter"
-                  style={
-                    {
-                      '--bouncy-delay': styleConfig.idleWave ? `${delaySec}s` : '0s',
-                      animationDelay: styleConfig.idleWave ? `${delaySec}s` : undefined,
-                      ...imageFillStyles,
-                    } as CSSProperties
-                  }
+                  style={imageFillStyles}
                 >
                   {char}
                 </span>

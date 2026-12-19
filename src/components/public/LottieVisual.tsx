@@ -9,7 +9,12 @@ interface LottieVisualProps {
 
 export function LottieVisual({ url, className = '', onError }: LottieVisualProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const onErrorRef = useRef(onError);
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
 
   useEffect(() => {
     let active = true;
@@ -24,26 +29,31 @@ export function LottieVisual({ url, className = '', onError }: LottieVisualProps
         const json = (await res.json()) as Record<string, unknown>;
         if (!active || !containerRef.current) return;
 
-        // Validate basic Lottie structure before handing off to lottie-web
-        if (!json || typeof json !== 'object' || !Array.isArray(json.layers)) {
-          throw new Error('Invalid Lottie JSON structure');
+        if (!json || typeof json !== 'object' || Array.isArray(json)) {
+          throw new Error('Invalid JSON animation file');
         }
 
-        const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        containerRef.current.innerHTML = '';
         animation = lottie.loadAnimation({
           container: containerRef.current,
           renderer: 'svg',
-          loop: !prefersReduced,
-          autoplay: !prefersReduced,
+          loop: true,
+          autoplay: true,
           animationData: json,
           rendererSettings: {
             preserveAspectRatio: 'xMidYMid meet',
           },
         });
+
+        animation.addEventListener('data_failed', () => {
+          if (!active) return;
+          setFailed(true);
+          onErrorRef.current?.();
+        });
       } catch (err) {
         if (controller.signal.aborted || !active) return;
         setFailed(true);
-        if (onError) onError();
+        onErrorRef.current?.();
         void err;
       }
     }
@@ -57,7 +67,7 @@ export function LottieVisual({ url, className = '', onError }: LottieVisualProps
         animation.destroy();
       }
     };
-  }, [url, onError]);
+  }, [url]);
 
   if (failed) return null;
 
@@ -65,7 +75,7 @@ export function LottieVisual({ url, className = '', onError }: LottieVisualProps
     <div
       ref={containerRef}
       aria-label="Animated Hero Visual"
-      className={`w-full h-full flex items-center justify-center ${className}`}
+      className={`block w-full h-full [&>svg]:w-full [&>svg]:h-full [&>svg]:max-w-full [&>svg]:max-h-full ${className}`}
     />
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, ExternalLink, FileText, X } from 'lucide-react';
 import type { CapabilityGroup, ContactConfig, HeroConfig } from '../../types/portfolio.ts';
 import { getSafeHref } from '../../utils/themeStyle.ts';
@@ -34,6 +34,10 @@ export function HeroSection({
   const safeVisualHref = hero.customVisualUrl ? getSafeHref(hero.customVisualUrl) : '';
   const hasCustomVisual = Boolean(safeVisualHref && safeVisualHref !== '#');
   const isJsonVisual = hasCustomVisual && isJsonAssetUrl(safeVisualHref);
+
+  useEffect(() => {
+    setHeroVisualFailed(false);
+  }, [safeVisualHref]);
 
   return (
     <SectionShell
@@ -110,6 +114,7 @@ export function HeroSection({
             isJsonVisual ? (
               <div className="w-full max-w-[340px] aspect-square flex items-center justify-center overflow-hidden">
                 <LottieVisual
+                  key={safeVisualHref}
                   url={safeVisualHref}
                   onError={() => setHeroVisualFailed(true)}
                 />
