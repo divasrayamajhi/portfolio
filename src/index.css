@@ -1,0 +1,276 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #070709;
+  --surface: #0e0e12;
+  --surface-hover: #15151c;
+  --border: #2a2a32;
+  --btn-bg: #7b61ff;
+  --btn-hover: #694df2;
+  --btn-text: #ffffff;
+  --accent: #8b74ff;
+  --text-primary: #ffffff;
+  --text-secondary: #9a9aa6;
+  --halo-start: #ff9a56;
+  --halo-mid: #8b5cf6;
+  --halo-end: #4f7bff;
+  --font-display: 'Anton', sans-serif;
+  --font-body: 'Plus Jakarta Sans', sans-serif;
+}
+
+html {
+  background-color: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--text-primary);
+  overflow-x: hidden;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .custom-cursor-hidden,
+  .custom-cursor-hidden * {
+    cursor: none !important;
+  }
+}
+
+.font-display-condensed {
+  font-family: var(--font-display);
+  letter-spacing: 0.015em;
+  line-height: 0.94;
+}
+
+.font-wordmark {
+  font-family: 'Syncopate', 'Syne', 'Plus Jakarta Sans', sans-serif;
+  letter-spacing: 0.06em;
+  line-height: 0.96;
+}
+
+.font-mono-kicker {
+  font-family: 'JetBrains Mono', monospace;
+  letter-spacing: 0.2em;
+}
+
+.portfolio-canvas {
+  background-color: var(--bg);
+  color: var(--text-primary);
+}
+
+.portfolio-surface {
+  background-color: var(--surface);
+  border-color: var(--border);
+}
+
+.portfolio-btn {
+  background-color: var(--btn-bg);
+  color: var(--btn-text);
+  transition:
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.portfolio-btn:hover {
+  background-color: var(--btn-hover);
+  transform: translateY(-1px);
+}
+
+.portfolio-btn:active {
+  transform: translateY(0);
+}
+
+@keyframes halo-orbit {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.03);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+.halo-orbit-ring {
+  animation: halo-orbit 22s linear infinite;
+}
+
+/* =========================================
+   BOUNCY INTERACTIVE NAME (MAIN NAME ONLY)
+   ========================================= */
+.bouncy-container {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  gap: 0;
+}
+
+.bouncy-container.bouncy-align-left {
+  align-items: flex-start;
+}
+
+.bouncy-container.bouncy-align-right {
+  align-items: flex-end;
+}
+
+.bouncy-container .name-line {
+  font-size: calc(var(--bouncy-desktop-size, 45px) * var(--bouncy-scale, 1));
+  font-weight: 800;
+  text-transform: uppercase;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+}
+
+.bouncy-container.bouncy-align-left .name-line {
+  justify-content: flex-start;
+}
+
+.bouncy-container.bouncy-align-right .name-line {
+  justify-content: flex-end;
+}
+
+/* Individual letter rules */
+.bouncy-container .name-line .bouncy-letter {
+  display: inline-block;
+  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  color: var(--kinetic-base-color, #ffffff);
+  cursor: default;
+  user-select: none;
+  will-change: transform, margin, color;
+}
+
+/* 5-second repeating idle wave */
+.bouncy-container.bouncy-wave-medium .name-line .bouncy-letter {
+  animation: idleWave 5s infinite;
+}
+
+.bouncy-container.bouncy-wave-subtle .name-line .bouncy-letter {
+  animation: idleWaveSubtle 5s infinite;
+}
+
+.bouncy-container.bouncy-wave-vivid .name-line .bouncy-letter {
+  animation: idleWaveVivid 5s infinite;
+}
+
+/* Stops the idle wave entirely when hovering anywhere over the name */
+.bouncy-container:hover .name-line .bouncy-letter {
+  animation: none;
+}
+
+/* Signature hover effect (Desktop) */
+.bouncy-container.bouncy-hover-pop .name-line .bouncy-letter:hover {
+  transform: scale(1.6) translateY(-10px);
+  margin: 0 15px;
+  color: var(--kinetic-wave-color, #7b5cf0);
+}
+
+/* Makes the letter immediately next to it react slightly */
+.bouncy-container.bouncy-hover-pop .name-line .bouncy-letter:hover + .bouncy-letter {
+  transform: scale(1.15);
+  margin-left: 5px;
+}
+
+/* Optional alternate hover modes editable via Admin Panel */
+.bouncy-container.bouncy-hover-tilt .name-line .bouncy-letter:hover {
+  transform: scale(1.38) translateY(-10px) rotate(-6deg);
+  margin: 0 10px;
+  color: var(--kinetic-wave-color, #7b5cf0);
+}
+
+.bouncy-container.bouncy-hover-tilt .name-line .bouncy-letter:hover + .bouncy-letter {
+  transform: scale(1.1) rotate(2deg);
+  margin-left: 4px;
+}
+
+.bouncy-container.bouncy-hover-stretch .name-line .bouncy-letter:hover {
+  transform: scaleY(1.5) scaleX(0.92) translateY(-8px);
+  margin: 0 10px;
+  color: var(--kinetic-wave-color, #7b5cf0);
+}
+
+.bouncy-container.bouncy-hover-stretch .name-line .bouncy-letter:hover + .bouncy-letter {
+  transform: scaleY(1.18);
+  margin-left: 4px;
+}
+
+/* Idle wave keyframes (lasts ~0.75s out of 5s total) */
+@keyframes idleWave {
+  0%,
+  15%,
+  100% {
+    transform: translateY(0);
+    color: var(--kinetic-base-color, #ffffff);
+  }
+  7.5% {
+    transform: translateY(-8px);
+    color: var(--kinetic-wave-color, #7b5cf0);
+  }
+}
+
+@keyframes idleWaveSubtle {
+  0%,
+  15%,
+  100% {
+    transform: translateY(0);
+    color: var(--kinetic-base-color, #ffffff);
+  }
+  7.5% {
+    transform: translateY(-5px);
+    color: var(--kinetic-wave-color, #7b5cf0);
+  }
+}
+
+@keyframes idleWaveVivid {
+  0%,
+  15%,
+  100% {
+    transform: translateY(0);
+    color: var(--kinetic-base-color, #ffffff);
+  }
+  7.5% {
+    transform: translateY(-13px);
+    color: var(--kinetic-wave-color, #7b5cf0);
+  }
+}
+
+/* Responsive breakpoint (Mobile Devices) */
+@media (max-width: 767px) {
+  .bouncy-container .name-line {
+    font-size: calc(var(--bouncy-mobile-size, 32px) * var(--bouncy-scale, 1));
+  }
+
+  .bouncy-container.bouncy-hover-pop .name-line .bouncy-letter:hover {
+    transform: scale(1.4) translateY(-6px);
+    margin: 0 8px;
+  }
+
+  .bouncy-container.bouncy-hover-pop .name-line .bouncy-letter:hover + .bouncy-letter {
+    transform: scale(1.1);
+    margin-left: 3px;
+  }
+
+  .bouncy-container.bouncy-hover-tilt .name-line .bouncy-letter:hover,
+  .bouncy-container.bouncy-hover-stretch .name-line .bouncy-letter:hover {
+    margin: 0 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .halo-orbit-ring,
+  .bouncy-container .name-line .bouncy-letter {
+    animation: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
