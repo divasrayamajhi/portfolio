@@ -1,0 +1,703 @@
+import type {
+  SecurityEventEntry,
+  SecuritySettings,
+  UploadedMediaRecord,
+} from '../../src/types/portfolio.ts';
+
+export interface KVListResult {
+  keys: { name: string; metadata?: Record<string, unknown> }[];
+}
+
+export interface KVNamespaceLike {
+  get(key: string, type?: 'text'): Promise<string | null>;
+  get(key: string, type: 'json'): Promise<unknown | null>;
+  get(key: string, type: 'arrayBuffer'): Promise<ArrayBuffer | null>;
+  getWithMetadata<M = Record<string, unknown>>(
+    key: string,
+    type: 'arrayBuffer'
+  ): Promise<{ value: ArrayBuffer | null; metadata: M | null }>;
+  put(
+    key: string,
+    value: string | ArrayBuffer | ArrayBufferView,
+    options?: { expirationTtl?: number; metadata?: Record<string, unknown> }
+  ): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(options?: { prefix?: string; limit?: number }): Promise<KVListResult>;
+}
+
+export interface CfEnv {
+  PORTFOLIO_KV?: KVNamespaceLike;
+  ADMIN_USERNAME?: string;
+  ADMIN_PASSWORD?: string;
+  SESSION_SECRET?: string;
+}
+
+export interface CfPagesContext {
+  request: Request;
+  env: CfEnv;
+  params: Record<string, string | string[] | undefined>;
+  next: () => Promise<Response>;
+}
+
+export interface StoredEdgeAdminAuth {
+  username: string;
+  passwordHash: string;
+  updatedAt: string;
+}
+
+export const DEFAULT_EDGE_SECURITY_SETTINGS: SecuritySettings = {
+  blockBadBots: true,
+  blockEmptyUserAgentOnApi: true,
+  enableHoneypotRoutes: true,
+  maxLoginAttempts: 5,
+  lockoutMinutes: 15,
+};
+
+export const MALICIOUS_UA_PATTERNS: RegExp[] = [
+  /sqlmap/i,
+  /nikto/i,
+  /nmap/i,
+  /masscan/i,
+  /zgrab/i,
+  /dirbuster/i,
+  /gobuster/i,
+  /wpscan/i,
+  /acunetix/i,
+  /nessus/i,
+  /nuclei/i,
+  /scrapy/i,
+  /bytespider/i,
+  /ahrefsbot/i,
+  /semrushbot/i,
+  /mj12bot/i,
+  /dotbot/i,
+  /petalbot/i,
+  /ccbot/i,
+  /gptbot/i,
+  /anthropic-ai/i,
+  /claudebot/i,
+  /dataforseobot/i,
+  /python-urllib/i,
+  /libwww-perl/i,
+  /httrack/i,
+  /wget/i,
+];
+
+export const HONEYPOT_PATHS = new Set([
+  '/wp-login.php',
+  '/wp-admin',
+  '/wp-config.php',
+  '/xmlrpc.php',
+  '/phpmyadmin',
+  '/.env',
+  '/.git/config',
+  '/admin.php',
+  '/config.php',
+]);
+
+const SESSION_TTL_MS = 1000 * 60 * 60 * 8; // 8 hours
+const CHALLENGE_TTL_MS = 1000 * 60 * 10; // 10 minutes
+const MIN_HUMAN_SUBMIT_MS = 500;
+const PBKDF2_ITERATIONS = 100_000;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+// Ephemeral fallback only when neither env secret nor KV is configured
+let ephemeralSecretCache = '';
+
+function bytesToHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
+  if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex)) return null;
+  const out = new Uint8Array(new ArrayBuffer(hex.length / 2));
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function randomHex(byteLen: number): string {
+  const buf = new Uint8Array(byteLen);
+  crypto.getRandomValues(buf);
+  return bytesToHex(buf);
+}
+
+function toBase64Url(str: string): string {
+  const bytes = encoder.encode(str);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(b64: string): string | null {
+  try {
+    const padded = b64.replace(/-/g, '+').replace(/_/g, '/');
+    const padLen = (4 - (padded.length % 4)) % 4;
+    const binary = atob(padded + '='.repeat(padLen));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return decoder.decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+export async function sha256Bytes(value: string): Promise<Uint8Array> {
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(value));
+  return new Uint8Array(digest);
+}
+
+export async function sha256Hex(value: string): Promise<string> {
+  return bytesToHex(await sha256Bytes(value));
+}
+
+export async function timingSafeStringEqual(a: string, b: string): Promise<boolean> {
+  const [hashA, hashB] = await Promise.all([sha256Bytes(a), sha256Bytes(b)]);
+  let diff = 0;
+  for (let i = 0; i < hashA.length; i += 1) {
+    diff |= hashA[i] ^ hashB[i];
+  }
+  return diff === 0;
+}
+
+export async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(message));
+  return bytesToHex(new Uint8Array(sig));
+}
+
+export async function getSigningSecret(env: CfEnv): Promise<string> {
+  if (env.SESSION_SECRET && env.SESSION_SECRET.trim().length >= 24) {
+    return env.SESSION_SECRET.trim();
+  }
+  if (env.PORTFOLIO_KV) {
+    const existing = await env.PORTFOLIO_KV.get('sys:session_secret');
+    if (existing && existing.length >= 32) {
+      return existing;
+    }
+    const generated = randomHex(32);
+    await env.PORTFOLIO_KV.put('sys:session_secret', generated);
+    return generated;
+  }
+  if (env.ADMIN_PASSWORD && env.ADMIN_PASSWORD.trim().length > 0) {
+    // Deterministic across stateless Cloudflare isolates when only ADMIN_PASSWORD is set
+    return sha256Hex(`divas-cf-session-v1:${env.ADMIN_PASSWORD.trim()}`);
+  }
+  if (!ephemeralSecretCache) {
+    ephemeralSecretCache = randomHex(32);
+  }
+  return ephemeralSecretCache;
+}
+
+export function getEnvAdminCredentials(
+  env: CfEnv
+): { username: string; password: string } | null {
+  const password = (env.ADMIN_PASSWORD || '').trim();
+  if (!password) return null;
+  const username = (env.ADMIN_USERNAME || 'admin').trim() || 'admin';
+  return { username, password };
+}
+
+export async function hashPasswordPbkdf2(password: string): Promise<string> {
+  const saltBytes = new Uint8Array(16);
+  crypto.getRandomValues(saltBytes);
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derivedBits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes,
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${bytesToHex(saltBytes)}$${bytesToHex(
+    new Uint8Array(derivedBits)
+  )}`;
+}
+
+export async function verifyPasswordPbkdf2(
+  password: string,
+  storedHash: string
+): Promise<boolean> {
+  const parts = storedHash.split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isFinite(iterations) || iterations < 10_000 || iterations > 500_000) {
+    return false;
+  }
+  const saltBytes = hexToBytes(parts[2]);
+  const expectedHex = parts[3];
+  if (!saltBytes || !expectedHex) return false;
+
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derivedBits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes,
+      iterations,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  const derivedHex = bytesToHex(new Uint8Array(derivedBits));
+  return timingSafeStringEqual(derivedHex, expectedHex);
+}
+
+export async function createEdgeChallenge(
+  env: CfEnv
+): Promise<{ token: string; issuedAt: number }> {
+  const secret = await getSigningSecret(env);
+  const id = randomHex(12);
+  const issuedAt = Date.now();
+  const payload = `${id}.${issuedAt}`;
+  const sig = await hmacSha256Hex(secret, `challenge:${payload}`);
+  return { token: `${payload}.${sig}`, issuedAt };
+}
+
+export async function verifyEdgeChallenge(
+  env: CfEnv,
+  token: unknown,
+  honeypotValue: unknown
+): Promise<{ ok: boolean; reason?: string }> {
+  if (typeof honeypotValue === 'string' && honeypotValue.trim().length > 0) {
+    return { ok: false, reason: 'Automated form fill detected' };
+  }
+  if (typeof token !== 'string') {
+    return { ok: false, reason: 'Missing security challenge token' };
+  }
+  const parts = token.split('.');
+  if (parts.length !== 3) {
+    return { ok: false, reason: 'Invalid security challenge format' };
+  }
+  const [id, issuedAtStr, sig] = parts;
+  const issuedAt = Number(issuedAtStr);
+  if (!Number.isFinite(issuedAt)) {
+    return { ok: false, reason: 'Malformed challenge timestamp' };
+  }
+
+  const secret = await getSigningSecret(env);
+  const expectedSig = await hmacSha256Hex(secret, `challenge:${id}.${issuedAtStr}`);
+  if (!(await timingSafeStringEqual(sig, expectedSig))) {
+    return { ok: false, reason: 'Invalid challenge signature' };
+  }
+
+  const now = Date.now();
+  if (now - issuedAt > CHALLENGE_TTL_MS) {
+    return { ok: false, reason: 'Security challenge expired. Please retry.' };
+  }
+  if (now - issuedAt < MIN_HUMAN_SUBMIT_MS) {
+    return {
+      ok: false,
+      reason: 'Submission occurred too rapidly. Please wait a moment and try again.',
+    };
+  }
+
+  if (env.PORTFOLIO_KV) {
+    const usedKey = `used_challenge:${id}`;
+    const alreadyUsed = await env.PORTFOLIO_KV.get(usedKey);
+    if (alreadyUsed) {
+      return { ok: false, reason: 'Security challenge already used. Please retry.' };
+    }
+    await env.PORTFOLIO_KV.put(usedKey, '1', { expirationTtl: 600 });
+  }
+
+  return { ok: true };
+}
+
+export async function createEdgeSessionToken(
+  env: CfEnv,
+  username: string
+): Promise<string> {
+  const secret = await getSigningSecret(env);
+  const now = Date.now();
+  const payloadObj = {
+    sid: randomHex(16),
+    u: username,
+    iat: now,
+    exp: now + SESSION_TTL_MS,
+  };
+  const payloadB64 = toBase64Url(JSON.stringify(payloadObj));
+  const sig = await hmacSha256Hex(secret, `session:${payloadB64}`);
+  return `${payloadB64}.${sig}`;
+}
+
+export async function verifyEdgeSessionToken(
+  env: CfEnv,
+  token: string | undefined
+): Promise<{ username: string; sid: string } | null> {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sig] = parts;
+  const secret = await getSigningSecret(env);
+  const expectedSig = await hmacSha256Hex(secret, `session:${payloadB64}`);
+  if (!(await timingSafeStringEqual(sig, expectedSig))) {
+    return null;
+  }
+
+  const decoded = fromBase64Url(payloadB64);
+  if (!decoded) return null;
+  try {
+    const parsed = JSON.parse(decoded) as {
+      sid?: string;
+      u?: string;
+      exp?: number;
+    };
+    if (
+      !parsed.sid ||
+      !parsed.u ||
+      typeof parsed.exp !== 'number' ||
+      Date.now() > parsed.exp
+    ) {
+      return null;
+    }
+    if (env.PORTFOLIO_KV) {
+      const revoked = await env.PORTFOLIO_KV.get(`revoked_sid:${parsed.sid}`);
+      if (revoked) return null;
+    }
+    return { username: parsed.u, sid: parsed.sid };
+  } catch {
+    return null;
+  }
+}
+
+export async function revokeEdgeSessionToken(
+  env: CfEnv,
+  token: string | undefined
+): Promise<void> {
+  if (!env.PORTFOLIO_KV || !token) return;
+  const session = await verifyEdgeSessionToken(env, token);
+  if (session) {
+    await env.PORTFOLIO_KV.put(`revoked_sid:${session.sid}`, '1', {
+      expirationTtl: 60 * 60 * 9,
+    });
+  }
+}
+
+export function extractBearerToken(request: Request): string | undefined {
+  const auth = request.headers.get('authorization') || '';
+  if (auth.startsWith('Bearer ')) {
+    return auth.slice(7).trim();
+  }
+  return undefined;
+}
+
+export function getClientIp(request: Request): string {
+  const cfIp = request.headers.get('cf-connecting-ip');
+  if (cfIp) return cfIp.trim();
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) return forwarded.split(',')[0].trim();
+  return 'unknown';
+}
+
+export function maskIp(ip: string): string {
+  if (ip.includes('.')) {
+    const parts = ip.split('.');
+    if (parts.length === 4) {
+      return `${parts[0]}.${parts[1]}.*.*`;
+    }
+  }
+  return ip.length > 12 ? `${ip.slice(0, 8)}...` : ip;
+}
+
+export async function readEdgeSecuritySettings(
+  env: CfEnv
+): Promise<SecuritySettings> {
+  if (!env.PORTFOLIO_KV) return { ...DEFAULT_EDGE_SECURITY_SETTINGS };
+  try {
+    const stored = (await env.PORTFOLIO_KV.get(
+      'sys:security_settings',
+      'json'
+    )) as Partial<SecuritySettings> | null;
+    if (!stored) return { ...DEFAULT_EDGE_SECURITY_SETTINGS };
+    return {
+      blockBadBots:
+        typeof stored.blockBadBots === 'boolean'
+          ? stored.blockBadBots
+          : DEFAULT_EDGE_SECURITY_SETTINGS.blockBadBots,
+      blockEmptyUserAgentOnApi:
+        typeof stored.blockEmptyUserAgentOnApi === 'boolean'
+          ? stored.blockEmptyUserAgentOnApi
+          : DEFAULT_EDGE_SECURITY_SETTINGS.blockEmptyUserAgentOnApi,
+      enableHoneypotRoutes:
+        typeof stored.enableHoneypotRoutes === 'boolean'
+          ? stored.enableHoneypotRoutes
+          : DEFAULT_EDGE_SECURITY_SETTINGS.enableHoneypotRoutes,
+      maxLoginAttempts:
+        typeof stored.maxLoginAttempts === 'number' &&
+        stored.maxLoginAttempts >= 3 &&
+        stored.maxLoginAttempts <= 15
+          ? Math.floor(stored.maxLoginAttempts)
+          : DEFAULT_EDGE_SECURITY_SETTINGS.maxLoginAttempts,
+      lockoutMinutes:
+        typeof stored.lockoutMinutes === 'number' &&
+        stored.lockoutMinutes >= 1 &&
+        stored.lockoutMinutes <= 120
+          ? Math.floor(stored.lockoutMinutes)
+          : DEFAULT_EDGE_SECURITY_SETTINGS.lockoutMinutes,
+    };
+  } catch {
+    return { ...DEFAULT_EDGE_SECURITY_SETTINGS };
+  }
+}
+
+export async function writeEdgeSecuritySettings(
+  env: CfEnv,
+  partial: Partial<SecuritySettings>
+): Promise<SecuritySettings> {
+  const current = await readEdgeSecuritySettings(env);
+  const next: SecuritySettings = {
+    blockBadBots:
+      typeof partial.blockBadBots === 'boolean'
+        ? partial.blockBadBots
+        : current.blockBadBots,
+    blockEmptyUserAgentOnApi:
+      typeof partial.blockEmptyUserAgentOnApi === 'boolean'
+        ? partial.blockEmptyUserAgentOnApi
+        : current.blockEmptyUserAgentOnApi,
+    enableHoneypotRoutes:
+      typeof partial.enableHoneypotRoutes === 'boolean'
+        ? partial.enableHoneypotRoutes
+        : current.enableHoneypotRoutes,
+    maxLoginAttempts:
+      typeof partial.maxLoginAttempts === 'number' &&
+      partial.maxLoginAttempts >= 3 &&
+      partial.maxLoginAttempts <= 15
+        ? Math.floor(partial.maxLoginAttempts)
+        : current.maxLoginAttempts,
+    lockoutMinutes:
+      typeof partial.lockoutMinutes === 'number' &&
+      partial.lockoutMinutes >= 1 &&
+      partial.lockoutMinutes <= 120
+        ? Math.floor(partial.lockoutMinutes)
+        : current.lockoutMinutes,
+  };
+  if (env.PORTFOLIO_KV) {
+    await env.PORTFOLIO_KV.put('sys:security_settings', JSON.stringify(next));
+  }
+  return next;
+}
+
+export async function logEdgeSecurityEvent(
+  env: CfEnv,
+  type: SecurityEventEntry['type'],
+  request: Request,
+  detail: string
+): Promise<void> {
+  if (!env.PORTFOLIO_KV) return;
+  try {
+    const existing =
+      ((await env.PORTFOLIO_KV.get(
+        'sys:security_events',
+        'json'
+      )) as SecurityEventEntry[] | null) || [];
+    const pathname = new URL(request.url).pathname;
+    const entry: SecurityEventEntry = {
+      id: crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+      type,
+      ip: maskIp(getClientIp(request)),
+      path: pathname.slice(0, 120),
+      detail: detail.slice(0, 200),
+    };
+    const next = [entry, ...existing].slice(0, 80);
+    await env.PORTFOLIO_KV.put('sys:security_events', JSON.stringify(next));
+  } catch {
+    // Non-blocking audit log
+  }
+}
+
+export async function getEdgeSecurityEvents(
+  env: CfEnv
+): Promise<SecurityEventEntry[]> {
+  if (!env.PORTFOLIO_KV) return [];
+  try {
+    const existing = (await env.PORTFOLIO_KV.get(
+      'sys:security_events',
+      'json'
+    )) as SecurityEventEntry[] | null;
+    return Array.isArray(existing) ? existing : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function checkEdgeLoginLockout(
+  env: CfEnv,
+  ip: string
+): Promise<{ locked: boolean; retryAfterSec: number }> {
+  if (!env.PORTFOLIO_KV) return { locked: false, retryAfterSec: 0 };
+  const ipHash = (await sha256Hex(ip)).slice(0, 24);
+  const state = (await env.PORTFOLIO_KV.get(
+    `lockout:${ipHash}`,
+    'json'
+  )) as { failures: number; lockedUntil: number } | null;
+  if (!state) return { locked: false, retryAfterSec: 0 };
+  const now = Date.now();
+  if (state.lockedUntil > now) {
+    return {
+      locked: true,
+      retryAfterSec: Math.ceil((state.lockedUntil - now) / 1000),
+    };
+  }
+  return { locked: false, retryAfterSec: 0 };
+}
+
+export async function recordEdgeLoginFailure(
+  env: CfEnv,
+  ip: string,
+  maxAttempts: number,
+  lockoutMinutes: number
+): Promise<{ locked: boolean; remaining: number }> {
+  if (!env.PORTFOLIO_KV) {
+    return { locked: false, remaining: Math.max(0, maxAttempts - 1) };
+  }
+  const ipHash = (await sha256Hex(ip)).slice(0, 24);
+  const key = `lockout:${ipHash}`;
+  const current =
+    ((await env.PORTFOLIO_KV.get(key, 'json')) as {
+      failures: number;
+      lockedUntil: number;
+    } | null) || { failures: 0, lockedUntil: 0 };
+
+  const now = Date.now();
+  const failures = current.lockedUntil > now ? current.failures : current.failures + 1;
+  if (failures >= maxAttempts) {
+    await env.PORTFOLIO_KV.put(
+      key,
+      JSON.stringify({ failures: 0, lockedUntil: now + lockoutMinutes * 60 * 1000 }),
+      { expirationTtl: Math.max(60, lockoutMinutes * 60 + 60) }
+    );
+    return { locked: true, remaining: 0 };
+  }
+
+  await env.PORTFOLIO_KV.put(
+    key,
+    JSON.stringify({ failures, lockedUntil: 0 }),
+    { expirationTtl: 1800 }
+  );
+  return { locked: false, remaining: Math.max(0, maxAttempts - failures) };
+}
+
+export async function clearEdgeLoginFailures(
+  env: CfEnv,
+  ip: string
+): Promise<void> {
+  if (!env.PORTFOLIO_KV) return;
+  const ipHash = (await sha256Hex(ip)).slice(0, 24);
+  await env.PORTFOLIO_KV.delete(`lockout:${ipHash}`);
+}
+
+export async function readStoredEdgeAdminAuth(
+  env: CfEnv
+): Promise<StoredEdgeAdminAuth | null> {
+  if (!env.PORTFOLIO_KV) return null;
+  try {
+    const parsed = (await env.PORTFOLIO_KV.get(
+      'sys:admin_auth',
+      'json'
+    )) as Partial<StoredEdgeAdminAuth> | null;
+    if (
+      parsed &&
+      typeof parsed.username === 'string' &&
+      parsed.username.length > 0 &&
+      typeof parsed.passwordHash === 'string' &&
+      parsed.passwordHash.startsWith('pbkdf2$')
+    ) {
+      return {
+        username: parsed.username,
+        passwordHash: parsed.passwordHash,
+        updatedAt: parsed.updatedAt || new Date().toISOString(),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeStoredEdgeAdminAuth(
+  env: CfEnv,
+  record: StoredEdgeAdminAuth
+): Promise<void> {
+  if (!env.PORTFOLIO_KV) return;
+  await env.PORTFOLIO_KV.put('sys:admin_auth', JSON.stringify(record));
+}
+
+export async function listEdgeUploadedMedia(
+  env: CfEnv
+): Promise<UploadedMediaRecord[]> {
+  if (!env.PORTFOLIO_KV) return [];
+  const listed = await env.PORTFOLIO_KV.list({ prefix: 'media:blob:', limit: 200 });
+  const records: UploadedMediaRecord[] = [];
+  for (const key of listed.keys) {
+    const filename = key.name.slice('media:blob:'.length);
+    const meta = (key.metadata || {}) as Partial<UploadedMediaRecord>;
+    records.push({
+      filename,
+      url: `/uploads/${filename}`,
+      size: typeof meta.size === 'number' ? meta.size : 0,
+      kind:
+        meta.kind === 'video' || meta.kind === 'document' ? meta.kind : 'image',
+      createdAt:
+        typeof meta.createdAt === 'string'
+          ? meta.createdAt
+          : new Date().toISOString(),
+    });
+  }
+  records.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  return records;
+}
+
+export function isSafeFilename(filename: string): boolean {
+  return Boolean(filename && /^[a-zA-Z0-9._-]+$/.test(filename) && !filename.includes('..'));
+}
+
+export function jsonResponse(
+  data: unknown,
+  status = 200,
+  extraHeaders: Record<string, string> = {}
+): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      ...extraHeaders,
+    },
+  });
+}

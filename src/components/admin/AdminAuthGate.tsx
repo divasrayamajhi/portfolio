@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Cloud,
   Eye,
   EyeOff,
   KeyRound,
@@ -15,6 +16,19 @@ interface AdminAuthGateProps {
   onReturnPublic: () => void;
 }
 
+async function safeParseJson(res: Response): Promise<Record<string, unknown> | null> {
+  const ct = res.headers.get('content-type') || '';
+  if (!ct.toLowerCase().includes('application/json')) {
+    return null;
+  }
+  try {
+    const parsed = await res.json();
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AdminAuthGate({
   onAuthenticated,
   onReturnPublic,
@@ -22,6 +36,8 @@ export function AdminAuthGate({
   const [loading, setLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [envManaged, setEnvManaged] = useState(false);
+  const [storageConfigured, setStorageConfigured] = useState(true);
+  const [platform, setPlatform] = useState<'node' | 'cloudflare' | 'static'>('node');
   const [challengeToken, setChallengeToken] = useState('');
 
   const [username, setUsername] = useState('admin');
@@ -35,9 +51,9 @@ export function AdminAuthGate({
   const refreshChallenge = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/challenge');
-      if (res.ok) {
-        const data = await res.json();
-        setChallengeToken(data.token || '');
+      const data = await safeParseJson(res);
+      if (res.ok && data && typeof data.token === 'string') {
+        setChallengeToken(data.token);
       }
     } catch {
       // Handled on submit
@@ -53,17 +69,33 @@ export function AdminAuthGate({
           fetch('/api/admin/challenge'),
         ]);
         if (!active) return;
+
+        const status = await safeParseJson(statusRes);
+        const challenge = await safeParseJson(challengeRes);
+
+        if (!status || !challenge) {
+          setPlatform('static');
+          setError(
+            'The authentication API (/api) is not active on this deployment. Make sure you pushed the latest commit (including the /functions folder) to Cloudflare Pages so the serverless API routes deploy automatically.'
+          );
+          return;
+        }
+
         if (statusRes.ok) {
-          const status = await statusRes.json();
           setNeedsSetup(Boolean(status.needsSetup));
           setEnvManaged(Boolean(status.envManaged));
+          setStorageConfigured(status.storageConfigured !== false);
+          setPlatform(status.platform === 'cloudflare' ? 'cloudflare' : 'node');
         }
-        if (challengeRes.ok) {
-          const ch = await challengeRes.json();
-          setChallengeToken(ch.token || '');
+        if (challengeRes.ok && typeof challenge.token === 'string') {
+          setChallengeToken(challenge.token);
         }
       } catch {
-        if (active) setError('Unable to reach authentication server.');
+        if (active) {
+          setError(
+            'Unable to reach the authentication server. Verify that your server or Cloudflare Pages Functions are running.'
+          );
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -102,16 +134,23 @@ export function AdminAuthGate({
           website: honeypot,
         }),
       });
-      const data = await res.json();
+      const data = await safeParseJson(res);
+      if (!data) {
+        setError('Authentication API returned an unexpected response.');
+        await refreshChallenge();
+        return;
+      }
       if (!res.ok) {
         if (data.needsSetup) {
           setNeedsSetup(true);
         }
-        setError(data.error || 'Authentication failed.');
+        setError(
+          typeof data.error === 'string' ? data.error : 'Authentication failed.'
+        );
         await refreshChallenge();
         return;
       }
-      onAuthenticated(data.token, data.username);
+      onAuthenticated(String(data.token || ''), String(data.username || username));
     } catch {
       setError('Network error while signing in. Please try again.');
       await refreshChallenge();
@@ -119,6 +158,9 @@ export function AdminAuthGate({
       setSubmitting(false);
     }
   };
+
+  const cloudflareNeedsConfig =
+    platform === 'cloudflare' && needsSetup && !storageConfigured;
 
   return (
     <div className="min-h-screen bg-[#070709] text-zinc-100 flex flex-col items-center justify-center px-6 py-12">
@@ -134,7 +176,7 @@ export function AdminAuthGate({
 
         <div className="rounded-lg border border-zinc-800 bg-[#0E0E12] p-7 sm:p-9">
           <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-md bg-violet-600/15 border border-violet-500/30 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-md bg-violet-600/15 border border-violet-500/30 flex items-center justify-center shrink-0">
               {needsSetup ? (
                 <KeyRound className="w-5 h-5 text-violet-400" />
               ) : (
@@ -160,10 +202,39 @@ export function AdminAuthGate({
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              {needsSetup && (
+              {cloudflareNeedsConfig ? (
+                <div className="p-4 rounded-md bg-amber-950/35 border border-amber-500/35 text-xs text-amber-100 leading-relaxed space-y-2">
+                  <div className="flex items-center gap-2 font-semibold text-amber-300">
+                    <Cloud className="w-4 h-4 shrink-0" />
+                    <span>Cloudflare Pages Setup Required</span>
+                  </div>
+                  <p>
+                    Your Cloudflare Pages Edge API is active! To enable Admin sign-in and save edits permanently:
+                  </p>
+                  <ol className="list-decimal list-inside space-y-1 text-zinc-200">
+                    <li>
+                      In Cloudflare Pages → <strong>Settings → Variables and Secrets</strong>, add{' '}
+                      <code className="text-violet-300 font-mono">ADMIN_USERNAME</code> and{' '}
+                      <code className="text-violet-300 font-mono">ADMIN_PASSWORD</code> (Secret).
+                    </li>
+                    <li>
+                      In <strong>Settings → Bindings</strong>, bind a KV namespace named{' '}
+                      <code className="text-violet-300 font-mono">PORTFOLIO_KV</code>.
+                    </li>
+                    <li>Redeploy your project and sign in below.</li>
+                  </ol>
+                </div>
+              ) : needsSetup ? (
                 <div className="p-3.5 rounded-md bg-violet-950/35 border border-violet-500/30 text-xs text-zinc-300 leading-relaxed">
-                  No admin password is saved on the server yet. Create your login ID and password now (hashed securely with scrypt), or set{' '}
-                  <code className="text-violet-300 font-mono">ADMIN_PASSWORD</code> in Settings → Secrets.
+                  No admin password is saved yet. Create your login ID and password now (hashed securely on the server), or configure{' '}
+                  <code className="text-violet-300 font-mono">ADMIN_PASSWORD</code> in your host environment secrets.
+                </div>
+              ) : null}
+
+              {platform === 'cloudflare' && envManaged && !storageConfigured && (
+                <div className="p-3 rounded-md bg-amber-950/30 border border-amber-500/30 text-[11px] text-amber-200 leading-relaxed">
+                  Sign-in is active via environment secrets. Bind a KV namespace named{' '}
+                  <code className="font-mono text-amber-100">PORTFOLIO_KV</code> in Cloudflare Pages to persist CMS edits and uploads.
                 </div>
               )}
 
@@ -229,7 +300,7 @@ export function AdminAuthGate({
                 </div>
               </div>
 
-              {needsSetup && (
+              {needsSetup && !cloudflareNeedsConfig && (
                 <div>
                   <label
                     htmlFor="admin-confirm"
@@ -253,7 +324,7 @@ export function AdminAuthGate({
               {error && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2.5 p-3 rounded-md bg-red-950/40 border border-red-500/40 text-xs text-red-200"
+                  className="flex items-start gap-2.5 p-3 rounded-md bg-red-950/40 border border-red-500/40 text-xs text-red-200 leading-relaxed"
                 >
                   <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                   <span>{error}</span>
@@ -262,11 +333,13 @@ export function AdminAuthGate({
 
               <button
                 type="submit"
-                disabled={submitting || !challengeToken}
+                disabled={submitting || !challengeToken || cloudflareNeedsConfig}
                 className="w-full py-2.5 px-4 rounded-md bg-[#7B61FF] hover:bg-[#694DF2] disabled:opacity-50 text-white text-sm font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2"
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{needsSetup ? 'Save Credentials & Enter CMS' : 'Sign In to Admin Panel'}</span>
+                <span>
+                  {needsSetup ? 'Save Credentials & Enter CMS' : 'Sign In to Admin Panel'}
+                </span>
               </button>
 
               <div className="pt-3 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-500">
@@ -274,7 +347,15 @@ export function AdminAuthGate({
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                   Bot challenge & lockout active
                 </span>
-                <span>{envManaged ? 'Env Secret Managed' : 'Scrypt Protected'}</span>
+                <span>
+                  {platform === 'cloudflare'
+                    ? envManaged
+                      ? 'Cloudflare Secrets'
+                      : 'Cloudflare Edge KV'
+                    : envManaged
+                      ? 'Env Secret Managed'
+                      : 'Scrypt Protected'}
+                </span>
               </div>
             </form>
           )}

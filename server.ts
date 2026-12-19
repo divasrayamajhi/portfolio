@@ -196,6 +196,8 @@ app.get('/api/admin/auth/status', authLimiter, (req, res) => {
   res.json({
     needsSetup: !envCreds && !stored,
     envManaged: Boolean(envCreds),
+    storageConfigured: true,
+    platform: 'node',
     authenticated: Boolean(session),
     username: session?.username || null,
   });
