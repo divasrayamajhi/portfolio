@@ -101,7 +101,7 @@ const publicApiLimiter = createRateLimiter('public', 120, 60 * 1000);
 const adminApiLimiter = createRateLimiter('admin', 80, 60 * 1000);
 const authLimiter = createRateLimiter('auth', 20, 60 * 1000);
 
-// Multer configuration for safe image, video, and PDF uploads
+// Multer configuration for safe image, video, PDF, and Lottie JSON uploads
 const ALLOWED_MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': '.jpg',
   'image/png': '.png',
@@ -110,7 +110,23 @@ const ALLOWED_MIME_TO_EXT: Record<string, string> = {
   'video/mp4': '.mp4',
   'video/webm': '.webm',
   'application/pdf': '.pdf',
+  'application/json': '.json',
+  'text/json': '.json',
 };
+
+function resolveUploadExt(mimetype: string, originalname: string): string | null {
+  if (ALLOWED_MIME_TO_EXT[mimetype]) {
+    return ALLOWED_MIME_TO_EXT[mimetype];
+  }
+  const lowerName = (originalname || '').toLowerCase();
+  if (
+    lowerName.endsWith('.json') &&
+    (mimetype === '' || mimetype === 'text/plain' || mimetype === 'application/octet-stream')
+  ) {
+    return '.json';
+  }
+  return null;
+}
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -118,7 +134,7 @@ const storage = multer.diskStorage({
     cb(null, UPLOADS_DIR);
   },
   filename: (_req, file, cb) => {
-    const ext = ALLOWED_MIME_TO_EXT[file.mimetype] || '.bin';
+    const ext = resolveUploadExt(file.mimetype, file.originalname) || '.bin';
     const safeName = `${Date.now()}-${crypto.randomUUID()}${ext}`;
     cb(null, safeName);
   },
@@ -131,12 +147,12 @@ const upload = multer({
     files: 1,
   },
   fileFilter: (_req, file, cb) => {
-    if (ALLOWED_MIME_TO_EXT[file.mimetype]) {
+    if (resolveUploadExt(file.mimetype, file.originalname)) {
       cb(null, true);
     } else {
       cb(
         new Error(
-          'Unsupported file type. Allowed formats: JPG, PNG, WebP, GIF, MP4, WebM, PDF.'
+          'Unsupported file type. Allowed formats: JPG, PNG, WebP, GIF, MP4, WebM, PDF, JSON.'
         )
       );
     }
@@ -177,11 +193,21 @@ app.get('/uploads/:filename', (req, res) => {
     res.status(404).json({ error: 'Media file not found' });
     return;
   }
+  const ext = path.extname(resolved).toLowerCase();
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader(
-    'Content-Security-Policy',
-    "default-src 'none'; img-src 'self'; media-src 'self'; sandbox"
-  );
+  if (ext === '.pdf') {
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; object-src 'self'");
+  } else if (ext === '.json') {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  } else {
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; img-src 'self'; media-src 'self'; sandbox"
+    );
+  }
   res.sendFile(resolved);
 });
 
@@ -407,10 +433,28 @@ app.post(
         return;
       }
       const ext = path.extname(req.file.filename).toLowerCase();
+      if (ext === '.json') {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(req.file.path, 'utf8'));
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            fs.unlinkSync(req.file.path);
+            res.status(400).json({ error: 'Uploaded JSON file must contain a valid Lottie JSON object.' });
+            return;
+          }
+        } catch {
+          try {
+            fs.unlinkSync(req.file.path);
+          } catch {
+            // ignore cleanup failure
+          }
+          res.status(400).json({ error: 'Uploaded file is not valid JSON.' });
+          return;
+        }
+      }
       const kind =
         ext === '.mp4' || ext === '.webm'
           ? 'video'
-          : ext === '.pdf'
+          : ext === '.pdf' || ext === '.json'
             ? 'document'
             : 'image';
 

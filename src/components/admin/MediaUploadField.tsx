@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { FileText, Film, Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react';
+import { FileJson, FileText, Film, Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react';
 import { getSafeHref } from '../../utils/themeStyle.ts';
 
 interface MediaUploadFieldProps {
@@ -54,11 +54,13 @@ export function MediaUploadField({
     }
   };
 
+  const normalizedPath = value.split(/[?#]/)[0].toLowerCase();
+  const isJson = normalizedPath.endsWith('.json');
   const isVideo =
     previewKind === 'video' ||
-    value.toLowerCase().endsWith('.mp4') ||
-    value.toLowerCase().endsWith('.webm');
-  const isPdf = previewKind === 'document' || value.toLowerCase().endsWith('.pdf');
+    normalizedPath.endsWith('.mp4') ||
+    normalizedPath.endsWith('.webm');
+  const isPdf = !isJson && (previewKind === 'document' || normalizedPath.endsWith('.pdf'));
 
   return (
     <div className="space-y-2">
@@ -116,7 +118,11 @@ export function MediaUploadField({
 
       {value && (
         <div className="mt-2 p-2 rounded-md border border-zinc-800 bg-zinc-950 flex items-center gap-3">
-          {isPdf ? (
+          {isJson ? (
+            <div className="w-12 h-12 rounded bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+              <FileJson className="w-5 h-5 text-violet-400" />
+            </div>
+          ) : isPdf ? (
             <div className="w-12 h-12 rounded bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
               <FileText className="w-5 h-5 text-violet-400" />
             </div>
@@ -139,7 +145,9 @@ export function MediaUploadField({
           )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-              {isPdf ? (
+              {isJson ? (
+                <FileJson className="w-3 h-3" />
+              ) : isPdf ? (
                 <FileText className="w-3 h-3" />
               ) : isVideo ? (
                 <Film className="w-3 h-3" />

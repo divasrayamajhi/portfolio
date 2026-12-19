@@ -59,10 +59,10 @@ export function EntryGate({
       style={{
         backgroundColor: 'var(--bg)',
         ...(inheritSiteBg ? siteBgStyle : undefined),
-        transform: isExiting ? 'translate3d(0, -100%, 0)' : 'translate3d(0, 0, 0)',
+        transform: isExiting ? 'translate3d(0, -100%, 0)' : undefined,
         opacity: isExiting ? 0.92 : 1,
         transition: `transform ${duration} ${easing}, opacity ${duration} ease`,
-        willChange: 'transform, opacity',
+        willChange: isExiting ? 'transform, opacity' : undefined,
       }}
     >
       {inheritSiteBg && hasSiteOverlay && (
@@ -85,17 +85,15 @@ export function EntryGate({
             transition: `opacity ${reducedMotion ? '0ms' : '420ms'} ease`,
           }}
         >
-          {/* Responsive 3-zone lockup matching uploaded screenshots */}
+          {/* Responsive 3-zone lockup: Left Text on top in mobile/tablet, Left-Center-Right on desktop */}
           <div className="w-full grid grid-cols-1 lg:grid-cols-[minmax(160px,1fr)_auto_minmax(160px,1fr)] items-center gap-6 sm:gap-8 lg:gap-12">
-            {/* Left side: Visual Designer (static) */}
+            {/* Left side: Visual Designer (top on mobile & tablet, left on desktop) */}
             <div
-              className="flex justify-center lg:justify-end order-2 lg:order-1 min-w-0"
+              className="flex justify-center lg:justify-end order-1 min-w-0"
               style={{
-                transform: isExiting
-                  ? 'translate3d(-55px, -36px, 0)'
-                  : 'translate3d(0, 0, 0)',
+                transform: isExiting ? 'translate3d(-55px, -36px, 0)' : undefined,
                 transition: `transform ${duration} ${easing}`,
-                willChange: 'transform',
+                willChange: isExiting ? 'transform' : undefined,
               }}
             >
               <KineticText
@@ -112,13 +110,13 @@ export function EntryGate({
 
             {/* Center: DIVAS / RAYAMAJHI — the ONLY interactive text on the entire site */}
             <div
-              className="text-center order-1 lg:order-2 py-6 sm:py-8 px-4 min-w-0 max-w-full"
+              className="text-center order-2 py-6 sm:py-8 px-4 min-w-0 max-w-full"
               style={{
                 transform: isExiting
                   ? 'translate3d(0, -85px, 0) scale(0.94)'
-                  : 'translate3d(0, 0, 0) scale(1)',
+                  : undefined,
                 transition: `transform ${duration} ${easing}`,
-                willChange: 'transform',
+                willChange: isExiting ? 'transform' : undefined,
               }}
             >
               <KineticText
@@ -134,15 +132,13 @@ export function EntryGate({
               />
             </div>
 
-            {/* Right side: Based in Bharatpur Chitwan (static) */}
+            {/* Right side: Based in Bharatpur Chitwan (bottom on mobile & tablet, right on desktop) */}
             <div
               className="flex justify-center lg:justify-start order-3 min-w-0"
               style={{
-                transform: isExiting
-                  ? 'translate3d(55px, -36px, 0)'
-                  : 'translate3d(0, 0, 0)',
+                transform: isExiting ? 'translate3d(55px, -36px, 0)' : undefined,
                 transition: `transform ${duration} ${easing}`,
-                willChange: 'transform',
+                willChange: isExiting ? 'transform' : undefined,
               }}
             >
               <KineticText

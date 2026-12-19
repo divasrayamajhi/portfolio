@@ -188,7 +188,7 @@ export function listUploadedMedia(): UploadedMediaRecord[] {
     const ext = path.extname(entry.name).toLowerCase();
     let kind: UploadedMediaRecord['kind'] = 'image';
     if (ext === '.mp4' || ext === '.webm') kind = 'video';
-    else if (ext === '.pdf') kind = 'document';
+    else if (ext === '.pdf' || ext === '.json') kind = 'document';
     records.push({
       filename: entry.name,
       url: `/uploads/${entry.name}`,

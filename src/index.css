@@ -142,77 +142,97 @@ body {
 /* Individual letter rules */
 .bouncy-container .name-line .bouncy-letter {
   display: inline-block;
-  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-  color: var(--kinetic-base-color, #ffffff);
+  transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275),
+    margin 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275),
+    color 0.3s ease;
+  color: var(--text-primary, #ffffff);
   cursor: default;
   user-select: none;
-  will-change: transform, margin, color;
+  -webkit-user-select: none;
+  transform: translate3d(0, 0, 0);
 }
 
-/* 5-second repeating idle wave */
+/* 5-second repeating idle wave (longhand preserves per-letter --bouncy-delay on iOS/Android) */
 .bouncy-container.bouncy-wave-medium .name-line .bouncy-letter {
-  animation: idleWave 5s infinite;
+  animation-name: idleWave;
+  animation-duration: 5s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-fill-mode: both;
+  animation-delay: var(--bouncy-delay, 0s);
 }
 
 .bouncy-container.bouncy-wave-subtle .name-line .bouncy-letter {
-  animation: idleWaveSubtle 5s infinite;
+  animation-name: idleWaveSubtle;
+  animation-duration: 5s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-fill-mode: both;
+  animation-delay: var(--bouncy-delay, 0s);
 }
 
 .bouncy-container.bouncy-wave-vivid .name-line .bouncy-letter {
-  animation: idleWaveVivid 5s infinite;
+  animation-name: idleWaveVivid;
+  animation-duration: 5s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-fill-mode: both;
+  animation-delay: var(--bouncy-delay, 0s);
 }
 
-/* Stops the idle wave entirely when hovering anywhere over the name */
-.bouncy-container:hover .name-line .bouncy-letter {
-  animation: none;
+/* Hover interactions scoped to pointer devices so touch taps never freeze the wave on mobile */
+@media (hover: hover) and (pointer: fine) {
+  .bouncy-container:hover .name-line .bouncy-letter {
+    animation-name: none;
+  }
+
+  /* Signature hover effect (Desktop) */
+  .bouncy-container.bouncy-hover-pop .name-line .bouncy-letter:hover {
+    transform: scale(1.6) translate3d(0, -10px, 0);
+    margin: 0 15px;
+    color: var(--kinetic-wave-color, #7b5cf0);
+  }
+
+  /* Makes the letter immediately next to it react slightly */
+  .bouncy-container.bouncy-hover-pop .name-line .bouncy-letter:hover + .bouncy-letter {
+    transform: scale(1.15);
+    margin-left: 5px;
+  }
+
+  /* Optional alternate hover modes editable via Admin Panel */
+  .bouncy-container.bouncy-hover-tilt .name-line .bouncy-letter:hover {
+    transform: scale(1.38) translate3d(0, -10px, 0) rotate(-6deg);
+    margin: 0 10px;
+    color: var(--kinetic-wave-color, #7b5cf0);
+  }
+
+  .bouncy-container.bouncy-hover-tilt .name-line .bouncy-letter:hover + .bouncy-letter {
+    transform: scale(1.1) rotate(2deg);
+    margin-left: 4px;
+  }
+
+  .bouncy-container.bouncy-hover-stretch .name-line .bouncy-letter:hover {
+    transform: scaleY(1.5) scaleX(0.92) translate3d(0, -8px, 0);
+    margin: 0 10px;
+    color: var(--kinetic-wave-color, #7b5cf0);
+  }
+
+  .bouncy-container.bouncy-hover-stretch .name-line .bouncy-letter:hover + .bouncy-letter {
+    transform: scaleY(1.18);
+    margin-left: 4px;
+  }
 }
 
-/* Signature hover effect (Desktop) */
-.bouncy-container.bouncy-hover-pop .name-line .bouncy-letter:hover {
-  transform: scale(1.6) translateY(-10px);
-  margin: 0 15px;
-  color: var(--kinetic-wave-color, #7b5cf0);
-}
-
-/* Makes the letter immediately next to it react slightly */
-.bouncy-container.bouncy-hover-pop .name-line .bouncy-letter:hover + .bouncy-letter {
-  transform: scale(1.15);
-  margin-left: 5px;
-}
-
-/* Optional alternate hover modes editable via Admin Panel */
-.bouncy-container.bouncy-hover-tilt .name-line .bouncy-letter:hover {
-  transform: scale(1.38) translateY(-10px) rotate(-6deg);
-  margin: 0 10px;
-  color: var(--kinetic-wave-color, #7b5cf0);
-}
-
-.bouncy-container.bouncy-hover-tilt .name-line .bouncy-letter:hover + .bouncy-letter {
-  transform: scale(1.1) rotate(2deg);
-  margin-left: 4px;
-}
-
-.bouncy-container.bouncy-hover-stretch .name-line .bouncy-letter:hover {
-  transform: scaleY(1.5) scaleX(0.92) translateY(-8px);
-  margin: 0 10px;
-  color: var(--kinetic-wave-color, #7b5cf0);
-}
-
-.bouncy-container.bouncy-hover-stretch .name-line .bouncy-letter:hover + .bouncy-letter {
-  transform: scaleY(1.18);
-  margin-left: 4px;
-}
-
-/* Idle wave keyframes (lasts ~0.75s out of 5s total) */
+/* Idle wave keyframes (lasts ~0.75s out of 5s total, GPU-accelerated for mobile Safari & Chrome) */
 @keyframes idleWave {
   0%,
   15%,
   100% {
-    transform: translateY(0);
-    color: var(--kinetic-base-color, #ffffff);
+    transform: translate3d(0, 0, 0);
+    color: var(--text-primary, #ffffff);
   }
   7.5% {
-    transform: translateY(-8px);
+    transform: translate3d(0, -8px, 0);
     color: var(--kinetic-wave-color, #7b5cf0);
   }
 }
@@ -221,11 +241,11 @@ body {
   0%,
   15%,
   100% {
-    transform: translateY(0);
-    color: var(--kinetic-base-color, #ffffff);
+    transform: translate3d(0, 0, 0);
+    color: var(--text-primary, #ffffff);
   }
   7.5% {
-    transform: translateY(-5px);
+    transform: translate3d(0, -5px, 0);
     color: var(--kinetic-wave-color, #7b5cf0);
   }
 }
@@ -234,11 +254,11 @@ body {
   0%,
   15%,
   100% {
-    transform: translateY(0);
-    color: var(--kinetic-base-color, #ffffff);
+    transform: translate3d(0, 0, 0);
+    color: var(--text-primary, #ffffff);
   }
   7.5% {
-    transform: translateY(-13px);
+    transform: translate3d(0, -13px, 0);
     color: var(--kinetic-wave-color, #7b5cf0);
   }
 }
@@ -247,21 +267,6 @@ body {
 @media (max-width: 767px) {
   .bouncy-container .name-line {
     font-size: calc(var(--bouncy-mobile-size, 32px) * var(--bouncy-scale, 1));
-  }
-
-  .bouncy-container.bouncy-hover-pop .name-line .bouncy-letter:hover {
-    transform: scale(1.4) translateY(-6px);
-    margin: 0 8px;
-  }
-
-  .bouncy-container.bouncy-hover-pop .name-line .bouncy-letter:hover + .bouncy-letter {
-    transform: scale(1.1);
-    margin-left: 3px;
-  }
-
-  .bouncy-container.bouncy-hover-tilt .name-line .bouncy-letter:hover,
-  .bouncy-container.bouncy-hover-stretch .name-line .bouncy-letter:hover {
-    margin: 0 6px;
   }
 }
 

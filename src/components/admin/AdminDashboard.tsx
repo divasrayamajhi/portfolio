@@ -976,7 +976,7 @@ export function AdminDashboard({
                   authToken={authToken}
                   accept="application/pdf,image/jpeg,image/png"
                   previewKind="document"
-                  hint="Optional PDF shown inside View Resume modal"
+                  hint="PDF opens in a new tab when clicking View Resume"
                 />
 
                 <div>
@@ -1013,7 +1013,7 @@ export function AdminDashboard({
                               : 'text-zinc-400 hover:text-white'
                           }`}
                         >
-                          {mode === 'halo' ? 'Luminous Halo Ring' : 'Uploaded Image'}
+                          {mode === 'halo' ? 'Luminous Halo Ring' : 'Uploaded Image / JSON'}
                         </button>
                       ))}
                     </div>
@@ -1021,7 +1021,7 @@ export function AdminDashboard({
 
                   {draft.hero.visualMode === 'image' && (
                     <MediaUploadField
-                      label="Custom Hero Visual Image"
+                      label="Custom Hero Visual (Image or Lottie JSON)"
                       value={draft.hero.customVisualUrl}
                       onChange={(url) =>
                         mutateDraft((p) => ({
@@ -1030,6 +1030,8 @@ export function AdminDashboard({
                         }))
                       }
                       authToken={authToken}
+                      accept="image/jpeg,image/png,image/webp,image/gif,application/json,.json"
+                      hint="Supports JPG, PNG, WebP, GIF, or Lottie .json animation"
                     />
                   )}
                 </div>

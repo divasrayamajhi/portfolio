@@ -40,7 +40,23 @@ const ALLOWED_MIME_TO_EXT: Record<string, string> = {
   'video/mp4': '.mp4',
   'video/webm': '.webm',
   'application/pdf': '.pdf',
+  'application/json': '.json',
+  'text/json': '.json',
 };
+
+function resolveEdgeUploadExt(file: File): string | null {
+  if (ALLOWED_MIME_TO_EXT[file.type]) {
+    return ALLOWED_MIME_TO_EXT[file.type];
+  }
+  const lowerName = (file.name || '').toLowerCase();
+  if (
+    lowerName.endsWith('.json') &&
+    (file.type === '' || file.type === 'text/plain' || file.type === 'application/octet-stream')
+  ) {
+    return '.json';
+  }
+  return null;
+}
 
 const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024; // 20MB (Cloudflare KV value cap is 25MB)
 
@@ -424,12 +440,12 @@ export async function onRequest(context: CfPagesContext): Promise<Response> {
       }
 
       const file = fileEntry as File;
-      const ext = ALLOWED_MIME_TO_EXT[file.type];
+      const ext = resolveEdgeUploadExt(file);
       if (!ext) {
         return jsonResponse(
           {
             error:
-              'Unsupported file type. Allowed formats: JPG, PNG, WebP, GIF, MP4, WebM, PDF.',
+              'Unsupported file type. Allowed formats: JPG, PNG, WebP, GIF, MP4, WebM, PDF, JSON.',
           },
           400
         );
@@ -446,15 +462,35 @@ export async function onRequest(context: CfPagesContext): Promise<Response> {
       const kind =
         ext === '.mp4' || ext === '.webm'
           ? 'video'
-          : ext === '.pdf'
+          : ext === '.pdf' || ext === '.json'
             ? 'document'
             : 'image';
       const createdAt = new Date().toISOString();
       const buffer = await file.arrayBuffer();
 
+      if (ext === '.json') {
+        try {
+          const text = new TextDecoder().decode(buffer);
+          const parsed = JSON.parse(text);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return jsonResponse(
+              { error: 'Uploaded JSON file must contain a valid Lottie JSON object.' },
+              400
+            );
+          }
+        } catch {
+          return jsonResponse({ error: 'Uploaded file is not valid JSON.' }, 400);
+        }
+      }
+
+      const storedContentType =
+        ext === '.json'
+          ? 'application/json; charset=utf-8'
+          : file.type || 'application/octet-stream';
+
       await env.PORTFOLIO_KV.put(`media:blob:${filename}`, buffer, {
         metadata: {
-          contentType: file.type,
+          contentType: storedContentType,
           size: file.size,
           kind,
           createdAt,

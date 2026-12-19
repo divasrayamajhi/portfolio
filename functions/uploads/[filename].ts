@@ -29,16 +29,31 @@ export async function onRequestGet(context: CfPagesContext): Promise<Response> {
     });
   }
 
-  const contentType = result.metadata?.contentType || 'application/octet-stream';
+  const lowerName = filename.toLowerCase();
+  const isPdf = lowerName.endsWith('.pdf') || result.metadata?.contentType === 'application/pdf';
+  const isJson = lowerName.endsWith('.json');
+  const contentType = isPdf
+    ? 'application/pdf'
+    : isJson
+      ? 'application/json; charset=utf-8'
+      : result.metadata?.contentType || 'application/octet-stream';
+
+  const headers: Record<string, string> = {
+    'Content-Type': contentType,
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': isPdf
+      ? "default-src 'none'; object-src 'self'"
+      : isJson
+        ? "default-src 'none'; sandbox"
+        : "default-src 'none'; img-src 'self'; media-src 'self'; sandbox",
+  };
+  if (isPdf) {
+    headers['Content-Disposition'] = 'inline';
+  }
 
   return new Response(result.value, {
     status: 200,
-    headers: {
-      'Content-Type': contentType,
-      'Cache-Control': 'public, max-age=31536000, immutable',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy':
-        "default-src 'none'; img-src 'self'; media-src 'self'; sandbox",
-    },
+    headers,
   });
 }

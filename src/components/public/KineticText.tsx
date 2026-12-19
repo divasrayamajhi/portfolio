@@ -182,10 +182,13 @@ export function KineticText({
                   key={`${lineIdx}-${charIdx}`}
                   data-cursor="letter"
                   className="bouncy-letter"
-                  style={{
-                    animationDelay: styleConfig.idleWave ? `${delaySec}s` : undefined,
-                    ...imageFillStyles,
-                  }}
+                  style={
+                    {
+                      '--bouncy-delay': styleConfig.idleWave ? `${delaySec}s` : '0s',
+                      animationDelay: styleConfig.idleWave ? `${delaySec}s` : undefined,
+                      ...imageFillStyles,
+                    } as CSSProperties
+                  }
                 >
                   {char}
                 </span>

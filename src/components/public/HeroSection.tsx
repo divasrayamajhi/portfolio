@@ -3,6 +3,7 @@ import { Download, ExternalLink, FileText, X } from 'lucide-react';
 import type { CapabilityGroup, ContactConfig, HeroConfig } from '../../types/portfolio.ts';
 import { getSafeHref } from '../../utils/themeStyle.ts';
 import { KineticText } from './KineticText.tsx';
+import { LottieVisual } from './LottieVisual.tsx';
 import { SectionShell } from './SectionShell.tsx';
 
 interface HeroSectionProps {
@@ -12,6 +13,11 @@ interface HeroSectionProps {
   onConnect: () => void;
 }
 
+function isJsonAssetUrl(url: string): boolean {
+  const cleanPath = url.split('?')[0].split('#')[0].toLowerCase();
+  return cleanPath.endsWith('.json');
+}
+
 export function HeroSection({
   hero,
   capabilities,
@@ -19,10 +25,15 @@ export function HeroSection({
   onConnect,
 }: HeroSectionProps) {
   const [resumeOpen, setResumeOpen] = useState(false);
-  const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [heroVisualFailed, setHeroVisualFailed] = useState(false);
 
   const safeResumeHref = hero.resumeUrl ? getSafeHref(hero.resumeUrl) : '';
-  const isPdfResume = safeResumeHref.toLowerCase().endsWith('.pdf');
+  const hasResumeLink = Boolean(safeResumeHref && safeResumeHref !== '#');
+  const isPdfResume = safeResumeHref.split('?')[0].toLowerCase().endsWith('.pdf');
+
+  const safeVisualHref = hero.customVisualUrl ? getSafeHref(hero.customVisualUrl) : '';
+  const hasCustomVisual = Boolean(safeVisualHref && safeVisualHref !== '#');
+  const isJsonVisual = hasCustomVisual && isJsonAssetUrl(safeVisualHref);
 
   return (
     <SectionShell
@@ -65,13 +76,24 @@ export function HeroSection({
           </div>
 
           <div className="flex flex-wrap items-center gap-3.5 sm:gap-4">
-            <button
-              type="button"
-              onClick={() => setResumeOpen(true)}
-              className="portfolio-btn px-6 sm:px-7 py-3.5 rounded-sm text-xs font-semibold uppercase tracking-[0.16em] whitespace-nowrap cursor-pointer"
-            >
-              {hero.resumeButtonText}
-            </button>
+            {hasResumeLink ? (
+              <a
+                href={safeResumeHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="portfolio-btn inline-flex items-center justify-center px-6 sm:px-7 py-3.5 rounded-sm text-xs font-semibold uppercase tracking-[0.16em] whitespace-nowrap cursor-pointer"
+              >
+                {hero.resumeButtonText}
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setResumeOpen(true)}
+                className="portfolio-btn px-6 sm:px-7 py-3.5 rounded-sm text-xs font-semibold uppercase tracking-[0.16em] whitespace-nowrap cursor-pointer"
+              >
+                {hero.resumeButtonText}
+              </button>
+            )}
             <button
               type="button"
               onClick={onConnect}
@@ -82,21 +104,30 @@ export function HeroSection({
           </div>
         </div>
 
-        {/* Right column: Luminous orbital halo ring (or custom uploaded hero artwork) */}
+        {/* Right column: Luminous orbital halo ring, uploaded image, or Lottie JSON animation */}
         <div className="lg:col-span-4 flex items-center justify-center">
-          {hero.visualMode === 'image' && hero.customVisualUrl && !heroImgFailed ? (
-            <div
-              className="w-full max-w-[340px] aspect-square rounded-lg overflow-hidden border"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
-            >
-              <img
-                src={getSafeHref(hero.customVisualUrl)}
-                alt={`${hero.nameLine1} ${hero.nameLine2} featured artwork`}
-                referrerPolicy="no-referrer"
-                onError={() => setHeroImgFailed(true)}
-                className="w-full h-full object-cover"
-              />
-            </div>
+          {hero.visualMode === 'image' && hasCustomVisual && !heroVisualFailed ? (
+            isJsonVisual ? (
+              <div className="w-full max-w-[340px] aspect-square flex items-center justify-center overflow-hidden">
+                <LottieVisual
+                  url={safeVisualHref}
+                  onError={() => setHeroVisualFailed(true)}
+                />
+              </div>
+            ) : (
+              <div
+                className="w-full max-w-[340px] aspect-square rounded-lg overflow-hidden border"
+                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+              >
+                <img
+                  src={safeVisualHref}
+                  alt={`${hero.nameLine1} ${hero.nameLine2} featured artwork`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroVisualFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )
           ) : (
             <div
               aria-hidden="true"
