@@ -1,0 +1,22 @@
+{
+  // Cloudflare Pages configuration for divasrayamajhi/portfolio
+  // Pages Functions in /functions/ are automatically discovered alongside ./dist.
+  "name": "portfolio",
+  "compatibility_date": "2025-10-01",
+  "pages_build_output_dir": "./dist",
+
+  // Bind your Cloudflare KV namespace for persistent portfolio JSON, auth state, and uploaded media.
+  // Replace the placeholder below with your actual KV Namespace ID from Cloudflare Dashboard
+  // (Storage & Databases -> Workers KV -> Copy Namespace ID).
+  // Optionally add "preview_id" if you use a separate KV namespace for preview branches.
+  "kv_namespaces": [
+    {
+      "binding": "PORTFOLIO_KV",
+      "id": "REPLACE_WITH_YOUR_PORTFOLIO_KV_NAMESPACE_ID"
+    }
+  ]
+
+  // Do NOT store secrets in this file.
+  // Configure ADMIN_USERNAME, ADMIN_PASSWORD, and SESSION_SECRET in:
+  // Cloudflare Pages -> Settings -> Variables and Secrets (Production & Preview).
+}
