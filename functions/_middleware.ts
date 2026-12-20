@@ -6,13 +6,21 @@ import {
   type CfPagesContext,
 } from './_lib/cfSecurity.ts';
 
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+
 export async function onRequest(context: CfPagesContext): Promise<Response> {
   const { request, env, next } = context;
   const url = new URL(request.url);
   const lowerPath = url.pathname.toLowerCase();
   const ua = (request.headers.get('user-agent') || '').trim();
 
-  const settings = await readEdgeSecuritySettings(env);
+  let settings = await readEdgeSecuritySettings(env).catch(() => ({
+    blockBadBots: true,
+    blockEmptyUserAgentOnApi: true,
+    enableHoneypotRoutes: true,
+    maxLoginAttempts: 5,
+    lockoutMinutes: 15,
+  }));
 
   // Honeypot scanner trap routes
   if (settings.enableHoneypotRoutes && HONEYPOT_PATHS.has(lowerPath)) {
@@ -74,7 +82,7 @@ export async function onRequest(context: CfPagesContext): Promise<Response> {
     }
   }
 
-  return new Response(response.body, {
+  return new Response(NULL_BODY_STATUSES.has(response.status) ? null : response.body, {
     status: response.status,
     statusText: response.statusText,
     headers,

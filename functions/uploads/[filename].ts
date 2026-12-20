@@ -18,9 +18,17 @@ export async function onRequestGet(context: CfPagesContext): Promise<Response> {
     });
   }
 
-  const result = await context.env.PORTFOLIO_KV.getWithMetadata<{
-    contentType?: string;
-  }>(`media:blob:${filename}`, 'arrayBuffer');
+  let result: { value: ArrayBuffer | null; metadata: { contentType?: string } | null };
+  try {
+    result = await context.env.PORTFOLIO_KV.getWithMetadata<{
+      contentType?: string;
+    }>(`media:blob:${filename}`, 'arrayBuffer');
+  } catch {
+    return new Response(JSON.stringify({ error: 'Unable to retrieve media file' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
 
   if (!result.value) {
     return new Response(JSON.stringify({ error: 'Media file not found' }), {
@@ -32,11 +40,14 @@ export async function onRequestGet(context: CfPagesContext): Promise<Response> {
   const lowerName = filename.toLowerCase();
   const isPdf = lowerName.endsWith('.pdf') || result.metadata?.contentType === 'application/pdf';
   const isJson = lowerName.endsWith('.json');
+  const isIco = lowerName.endsWith('.ico');
   const contentType = isPdf
     ? 'application/pdf'
     : isJson
       ? 'application/json; charset=utf-8'
-      : result.metadata?.contentType || 'application/octet-stream';
+      : isIco
+        ? 'image/x-icon'
+        : result.metadata?.contentType || 'application/octet-stream';
 
   const headers: Record<string, string> = {
     'Content-Type': contentType,

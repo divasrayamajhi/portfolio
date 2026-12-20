@@ -90,6 +90,18 @@ export interface ThemeConfig {
   cursor: CursorConfig;
 }
 
+export interface SiteMetaConfig {
+  siteTitle: string;
+  metaDescription: string;
+  metaKeywords: string;
+  author: string;
+  faviconUrl: string;
+  appleTouchIconUrl: string;
+  ogImageUrl: string;
+  themeColor: string;
+  canonicalUrl: string;
+}
+
 export interface EntryGateConfig {
   enabled: boolean;
   nameLine1: string;
@@ -145,7 +157,7 @@ export interface CapabilitiesConfig {
   headingStyle: TextStyleConfig;
 }
 
-export type MediaItemKind = 'image' | 'video';
+export type MediaItemKind = 'image' | 'video' | 'pdf';
 
 export interface MediaAssetItem {
   id: string;
@@ -161,7 +173,8 @@ export type ProjectBlockType =
   | 'vertical_reels'
   | 'widescreen_media'
   | 'two_column_media'
-  | 'narrative_text';
+  | 'narrative_text'
+  | 'pdf_document';
 
 export interface ProjectContentBlock {
   id: string;
@@ -263,6 +276,7 @@ export interface ContactConfig {
 }
 
 export interface PortfolioData {
+  siteMeta: SiteMetaConfig;
   theme: ThemeConfig;
   entryGate: EntryGateConfig;
   hero: HeroConfig;

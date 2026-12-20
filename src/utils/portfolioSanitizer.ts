@@ -184,6 +184,22 @@ export function sanitizePortfolioData(input: unknown): PortfolioData {
   const raw = input as Partial<PortfolioData>;
   const def = DEFAULT_PORTFOLIO;
 
+  const siteMeta = {
+    siteTitle: sanitizeText(raw.siteMeta?.siteTitle, def.siteMeta.siteTitle, 120),
+    metaDescription: sanitizeText(
+      raw.siteMeta?.metaDescription,
+      def.siteMeta.metaDescription,
+      320
+    ),
+    metaKeywords: sanitizeText(raw.siteMeta?.metaKeywords, def.siteMeta.metaKeywords, 320),
+    author: sanitizeText(raw.siteMeta?.author, def.siteMeta.author, 100),
+    faviconUrl: sanitizeUrl(raw.siteMeta?.faviconUrl),
+    appleTouchIconUrl: sanitizeUrl(raw.siteMeta?.appleTouchIconUrl),
+    ogImageUrl: sanitizeUrl(raw.siteMeta?.ogImageUrl),
+    themeColor: sanitizeHexColor(raw.siteMeta?.themeColor, def.siteMeta.themeColor),
+    canonicalUrl: sanitizeUrl(raw.siteMeta?.canonicalUrl),
+  };
+
   const rawCursor = raw.theme?.cursor;
   const cursor = {
     enabled: typeof rawCursor?.enabled === 'boolean' ? rawCursor.enabled : def.theme.cursor.enabled,
@@ -297,6 +313,7 @@ export function sanitizePortfolioData(input: unknown): PortfolioData {
     'widescreen_media',
     'two_column_media',
     'narrative_text',
+    'pdf_document',
   ]);
 
   const projects = Array.isArray(raw.selectedWork?.projects)
@@ -313,7 +330,12 @@ export function sanitizePortfolioData(input: unknown): PortfolioData {
               items: Array.isArray(b?.items)
                 ? b.items.slice(0, 12).map((m, mIdx) => ({
                     id: sanitizeText(m?.id, `media-${idx}-${bIdx}-${mIdx}`, 48),
-                    kind: m?.kind === 'video' ? ('video' as const) : ('image' as const),
+                    kind:
+                      m?.kind === 'video'
+                        ? ('video' as const)
+                        : m?.kind === 'pdf'
+                          ? ('pdf' as const)
+                          : ('image' as const),
                     url: sanitizeUrl(m?.url),
                     caption: sanitizeText(m?.caption, '', 200),
                     posterUrl: sanitizeUrl(m?.posterUrl),
@@ -421,6 +443,7 @@ export function sanitizePortfolioData(input: unknown): PortfolioData {
   };
 
   return {
+    siteMeta,
     theme,
     entryGate,
     hero,

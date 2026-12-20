@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Maximize2, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Download,
+  ExternalLink,
+  FileText,
+  Maximize2,
+  Minimize2,
+  X,
+} from 'lucide-react';
 import type { MediaAssetItem, WorkProject } from '../../types/portfolio.ts';
 import { getSafeHref } from '../../utils/themeStyle.ts';
 
@@ -8,6 +17,173 @@ interface ProjectDetailViewProps {
   allProjects: WorkProject[];
   onBack: () => void;
   onSelectProject: (slug: string) => void;
+}
+
+function isPdfItem(item: MediaAssetItem): boolean {
+  if (item.kind === 'pdf') return true;
+  return (item.url || '').split(/[?#]/)[0].toLowerCase().endsWith('.pdf');
+}
+
+function EmbeddedPdfViewer({
+  item,
+  onExpand,
+}: {
+  item: MediaAssetItem;
+  onExpand: (item: MediaAssetItem) => void;
+}) {
+  const [tallMode, setTallMode] = useState(false);
+  const safeUrl = getSafeHref(item.url);
+
+  if (!item.url || safeUrl === '#') {
+    return (
+      <div
+        className="w-full min-h-[320px] rounded-xl border flex flex-col items-center justify-center p-8 text-center"
+        style={{
+          borderColor: 'var(--border)',
+          backgroundColor: item.bgColor || 'var(--surface)',
+        }}
+      >
+        <FileText className="w-8 h-8 mb-3" style={{ color: 'var(--accent)' }} />
+        <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+          {item.caption || 'PDF Document Slot'}
+        </p>
+        <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
+          Upload a PDF document in Admin Panel
+        </p>
+      </div>
+    );
+  }
+
+  const embedSrc = safeUrl.includes('#')
+    ? safeUrl
+    : `${safeUrl}#toolbar=1&navpanes=0&view=FitH`;
+
+  const rawFilename = safeUrl.split(/[?#]/)[0].split('/').pop() || 'Project Document.pdf';
+  let decodedFilename = rawFilename;
+  try {
+    decodedFilename = decodeURIComponent(rawFilename);
+  } catch {
+    decodedFilename = rawFilename;
+  }
+
+  const displayTitle = item.caption || decodedFilename;
+
+  return (
+    <figure className="w-full">
+      <div
+        className="w-full rounded-xl border overflow-hidden flex flex-col"
+        style={{
+          borderColor: 'var(--border)',
+          backgroundColor: 'var(--surface)',
+        }}
+      >
+        {/* Inbuilt PDF Viewer Toolbar */}
+        <div
+          className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3"
+          style={{
+            borderColor: 'var(--border)',
+            backgroundColor: 'color-mix(in srgb, var(--surface) 88%, var(--bg))',
+          }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className="w-8 h-8 rounded-md border flex items-center justify-center shrink-0"
+              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
+            >
+              <FileText className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            </div>
+            <div className="min-w-0">
+              <p
+                className="text-xs sm:text-sm font-semibold truncate"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {displayTitle}
+              </p>
+              <p
+                className="font-mono-kicker text-[10px] uppercase"
+                style={{ color: 'var(--accent)' }}
+              >
+                INBUILT PDF VIEWER
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTallMode((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border text-[11px] font-medium hover:opacity-85 transition-opacity cursor-pointer"
+              style={{
+                borderColor: 'var(--border)',
+                color: 'var(--text-primary)',
+                backgroundColor: 'var(--bg)',
+              }}
+            >
+              {tallMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{tallMode ? 'Compact' : 'Taller'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onExpand({ ...item, kind: 'pdf' })}
+              aria-label="Open PDF in fullscreen viewer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border text-[11px] font-medium hover:opacity-85 transition-opacity cursor-pointer"
+              style={{
+                borderColor: 'var(--border)',
+                color: 'var(--text-primary)',
+                backgroundColor: 'var(--bg)',
+              }}
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>Fullscreen</span>
+            </button>
+
+            <a
+              href={safeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border text-[11px] font-medium hover:opacity-85 transition-opacity"
+              style={{
+                borderColor: 'var(--border)',
+                color: 'var(--text-primary)',
+                backgroundColor: 'var(--bg)',
+              }}
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">New Tab</span>
+            </a>
+
+            <a
+              href={safeUrl}
+              download
+              className="portfolio-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-[11px] font-semibold uppercase tracking-wider"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download</span>
+            </a>
+          </div>
+        </div>
+
+        {/* Embedded Interactive PDF Viewport */}
+        <div
+          className={`w-full bg-[#1a1a22] transition-all duration-300 ${
+            tallMode ? 'h-[85vh] min-h-[620px]' : 'h-[65vh] sm:h-[74vh] min-h-[460px]'
+          }`}
+        >
+          <iframe
+            src={embedSrc}
+            title={displayTitle}
+            className="w-full h-full border-0 bg-white"
+          />
+        </div>
+      </div>
+      {item.caption && (
+        <figcaption className="mt-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+          {item.caption}
+        </figcaption>
+      )}
+    </figure>
+  );
 }
 
 function MediaFrame({
@@ -22,6 +198,10 @@ function MediaFrame({
   const [failed, setFailed] = useState(false);
   const safeUrl = getSafeHref(item.url);
 
+  if (isPdfItem(item)) {
+    return <EmbeddedPdfViewer item={item} onExpand={onOpenLightbox} />;
+  }
+
   if (!item.url || failed) {
     return (
       <div
@@ -35,7 +215,7 @@ function MediaFrame({
           {item.caption || 'Media Slot'}
         </p>
         <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
-          Upload image or video in Admin Panel
+          Upload image, video, or PDF in Admin Panel
         </p>
       </div>
     );
@@ -291,6 +471,36 @@ export function ProjectDetailView({
               );
             }
 
+            if (block.type === 'pdf_document') {
+              return (
+                <section key={block.id} className="space-y-6">
+                  {(block.heading || block.body) && (
+                    <div>
+                      {block.heading && (
+                        <h2 className="text-xl sm:text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                          {block.heading}
+                        </h2>
+                      )}
+                      {block.body && (
+                        <p className="text-sm sm:text-base mt-2 max-w-[72ch]" style={{ color: 'var(--text-secondary)' }}>
+                          {block.body}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  <div className="space-y-8">
+                    {block.items.map((item) => (
+                      <EmbeddedPdfViewer
+                        key={item.id}
+                        item={item}
+                        onExpand={setLightboxItem}
+                      />
+                    ))}
+                  </div>
+                </section>
+              );
+            }
+
             // hero_banner or widescreen_media
             return (
               <section key={block.id} className="space-y-6">
@@ -350,7 +560,7 @@ export function ProjectDetailView({
       </div>
 
       {/* Fullscreen Image Lightbox */}
-      {lightboxItem && lightboxItem.kind === 'image' && (
+      {lightboxItem && !isPdfItem(lightboxItem) && lightboxItem.kind === 'image' && (
         <div
           role="dialog"
           aria-modal="true"
@@ -380,6 +590,83 @@ export function ProjectDetailView({
               {lightboxItem.caption}
             </p>
           )}
+        </div>
+      )}
+
+      {/* Fullscreen Inbuilt PDF Reader Modal */}
+      {lightboxItem && isPdfItem(lightboxItem) && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fullscreen PDF viewer"
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setLightboxItem(null)}
+        >
+          <div
+            className="w-full max-w-6xl h-[90vh] rounded-xl border overflow-hidden flex flex-col"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--border)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="px-4 sm:px-6 py-3.5 border-b flex flex-wrap items-center justify-between gap-3"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileText className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+                <p
+                  className="text-sm font-semibold truncate"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {lightboxItem.caption || 'PDF Document'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={getSafeHref(lightboxItem.url)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border text-xs font-medium hover:opacity-85"
+                  style={{
+                    borderColor: 'var(--border)',
+                    color: 'var(--text-primary)',
+                    backgroundColor: 'var(--bg)',
+                  }}
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open in New Tab</span>
+                </a>
+                <a
+                  href={getSafeHref(lightboxItem.url)}
+                  download
+                  className="portfolio-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-xs font-semibold uppercase tracking-wider"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setLightboxItem(null)}
+                  aria-label="Close PDF viewer"
+                  className="p-2 rounded-sm border hover:opacity-80 cursor-pointer"
+                  style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={
+                getSafeHref(lightboxItem.url).includes('#')
+                  ? getSafeHref(lightboxItem.url)
+                  : `${getSafeHref(lightboxItem.url)}#toolbar=1&navpanes=0&view=FitH`
+              }
+              title={lightboxItem.caption || 'Fullscreen PDF document'}
+              className="w-full flex-1 border-0 bg-white"
+            />
+          </div>
         </div>
       )}
     </main>

@@ -39,9 +39,14 @@ export function MediaUploadField({
         },
         body: formData,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Upload failed');
+      let data: { url?: string; kind?: 'image' | 'video' | 'document'; error?: string } | null = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+      if (!res.ok || !data?.url) {
+        throw new Error(data?.error || `Upload failed (${res.status})`);
       }
       onChange(data.url, data.kind);
     } catch (err) {

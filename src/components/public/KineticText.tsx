@@ -96,13 +96,17 @@ export function KineticText({
               { transform: 'translate3d(0, 0px, 0)', color: computedBaseColor, offset: 1 },
             ];
 
-        const anim = letterEl.animate(keyframes, {
-          duration: 5000,
-          delay: idx * 100,
-          iterations: Infinity,
-          easing: 'ease-in-out',
-        });
-        created.push(anim);
+        try {
+          const anim = letterEl.animate(keyframes, {
+            duration: 5000,
+            delay: idx * 100,
+            iterations: Infinity,
+            easing: 'ease-in-out',
+          });
+          created.push(anim);
+        } catch {
+          // Ignore browsers where Web Animations keyframes fail
+        }
       });
     });
 

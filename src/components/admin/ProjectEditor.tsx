@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  FileText,
   Film,
   Image as ImageIcon,
   LayoutGrid,
@@ -50,6 +51,11 @@ const BLOCK_PRESETS: { type: ProjectBlockType; label: string; description: strin
     label: 'Case Study Text Block',
     description: 'Editorial heading and storytelling copy',
   },
+  {
+    type: 'pdf_document',
+    label: 'PDF Document Viewer',
+    description: 'Inbuilt PDF reader with expand, new tab & download',
+  },
 ];
 
 export function ProjectEditor({
@@ -71,7 +77,9 @@ export function ProjectEditor({
           ? 'Creative Approach'
           : type === 'vertical_reels'
             ? 'Vertical Motion Reels'
-            : 'Visual Showcase',
+            : type === 'pdf_document'
+              ? 'Project Presentation (PDF)'
+              : 'Visual Showcase',
       body: '',
       items:
         type === 'narrative_text'
@@ -79,7 +87,7 @@ export function ProjectEditor({
           : [
               {
                 id: `item-${Date.now()}`,
-                kind: 'image',
+                kind: type === 'pdf_document' ? 'pdf' : 'image',
                 url: '',
                 caption: '',
               },
@@ -118,7 +126,7 @@ export function ProjectEditor({
         ...b.items,
         {
           id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          kind: 'image',
+          kind: b.type === 'pdf_document' ? 'pdf' : 'image',
           url: '',
           caption: '',
         },
@@ -159,7 +167,7 @@ export function ProjectEditor({
           <div>
             <h2 className="text-lg font-bold text-white">{project.title || 'Untitled Project'}</h2>
             <p className="text-xs text-zinc-400">
-              Edit card cover, showcase header, and uploaded images/videos inside this Selected Work
+              Edit card cover, showcase header, and uploaded images, videos, or PDF documents inside this Selected Work
             </p>
           </div>
         </div>
@@ -442,13 +450,13 @@ export function ProjectEditor({
               3. Inner Project Media & Content Blocks ({project.blocks.length})
             </h3>
             <p className="text-xs text-zinc-400">
-              Upload photos, vertical 9:16 reels, widescreen 16:9 videos, or narrative sections inside this work
+              Upload photos, vertical 9:16 reels, widescreen 16:9 videos, PDF documents, or narrative sections inside this work
             </p>
           </div>
         </div>
 
         {/* Add Block Toolbar */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           {BLOCK_PRESETS.map((preset) => (
             <button
               key={preset.type}
@@ -476,6 +484,8 @@ export function ProjectEditor({
                 <div className="flex items-center gap-2 text-xs font-semibold text-violet-300 uppercase tracking-wider">
                   {block.type === 'narrative_text' ? (
                     <Type className="w-4 h-4" />
+                  ) : block.type === 'pdf_document' ? (
+                    <FileText className="w-4 h-4" />
                   ) : block.type === 'vertical_reels' ? (
                     <Film className="w-4 h-4" />
                   ) : block.type === 'two_column_media' ? (
@@ -575,7 +585,7 @@ export function ProjectEditor({
                               #{itemIdx + 1}
                             </span>
                             <div className="inline-flex p-0.5 rounded bg-zinc-900 border border-zinc-800">
-                              {(['image', 'video'] as const).map((k) => (
+                              {(['image', 'video', 'pdf'] as const).map((k) => (
                                 <button
                                   key={k}
                                   type="button"
@@ -588,7 +598,11 @@ export function ProjectEditor({
                                       : 'text-zinc-400 hover:text-white'
                                   }`}
                                 >
-                                  {k === 'image' ? 'Image' : 'Video (MP4/WebM)'}
+                                  {k === 'image'
+                                    ? 'Image'
+                                    : k === 'video'
+                                      ? 'Video (MP4/WebM)'
+                                      : 'PDF Document'}
                                 </button>
                               ))}
                             </div>
@@ -605,22 +619,40 @@ export function ProjectEditor({
                         </div>
 
                         <MediaUploadField
-                          label={item.kind === 'video' ? 'Video File / URL' : 'Image File / URL'}
+                          label={
+                            item.kind === 'pdf'
+                              ? 'PDF File / URL'
+                              : item.kind === 'video'
+                                ? 'Video File / URL'
+                                : 'Image File / URL'
+                          }
                           value={item.url}
                           onChange={(url, detected) => {
                             const patch: Partial<MediaAssetItem> = { url };
-                            if (detected === 'video') patch.kind = 'video';
-                            if (detected === 'image') patch.kind = 'image';
+                            const cleanUrl = url.split(/[?#]/)[0].toLowerCase();
+                            if (detected === 'document' || cleanUrl.endsWith('.pdf')) {
+                              patch.kind = 'pdf';
+                            } else if (detected === 'video') {
+                              patch.kind = 'video';
+                            } else if (detected === 'image') {
+                              patch.kind = 'image';
+                            }
                             updateMediaItem(block.id, item.id, patch);
                           }}
                           authToken={authToken}
                           accept={
-                            item.kind === 'video'
-                              ? 'video/mp4,video/webm'
-                              : 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm'
+                            item.kind === 'pdf'
+                              ? 'application/pdf,.pdf'
+                              : item.kind === 'video'
+                                ? 'video/mp4,video/webm'
+                                : 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,application/pdf,.pdf'
                           }
-                          previewKind={item.kind}
-                          hint="Supports JPG, PNG, WebP, GIF, MP4, WebM"
+                          previewKind={item.kind === 'pdf' ? 'document' : item.kind}
+                          hint={
+                            item.kind === 'pdf'
+                              ? 'Upload a PDF to display in the inbuilt showcase PDF reader'
+                              : 'Supports JPG, PNG, WebP, GIF, MP4, WebM, PDF'
+                          }
                         />
 
                         <div>

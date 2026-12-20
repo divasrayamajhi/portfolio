@@ -37,6 +37,8 @@ const ALLOWED_MIME_TO_EXT: Record<string, string> = {
   'image/png': '.png',
   'image/webp': '.webp',
   'image/gif': '.gif',
+  'image/x-icon': '.ico',
+  'image/vnd.microsoft.icon': '.ico',
   'video/mp4': '.mp4',
   'video/webm': '.webm',
   'application/pdf': '.pdf',
@@ -52,6 +54,9 @@ function resolveEdgeUploadExt(file: File): string | null {
   const lowerName = (file.name || '').toLowerCase();
   if (lowerName.endsWith('.json')) {
     return '.json';
+  }
+  if (lowerName.endsWith('.ico')) {
+    return '.ico';
   }
   return null;
 }
@@ -97,6 +102,15 @@ async function requireEdgeAuth(
 }
 
 export async function onRequest(context: CfPagesContext): Promise<Response> {
+  try {
+    return await handleApiRequest(context);
+  } catch (err) {
+    console.error('Edge API error:', err);
+    return jsonResponse({ error: 'Internal server error' }, 500);
+  }
+}
+
+async function handleApiRequest(context: CfPagesContext): Promise<Response> {
   const { request, env } = context;
   const method = request.method.toUpperCase();
   const pathname = new URL(request.url).pathname.replace(/\/+$/, '');
@@ -522,7 +536,12 @@ export async function onRequest(context: CfPagesContext): Promise<Response> {
     const auth = await requireEdgeAuth(context);
     if (auth instanceof Response) return auth;
 
-    const filename = decodeURIComponent(pathname.slice('/api/admin/media/'.length));
+    let filename = '';
+    try {
+      filename = decodeURIComponent(pathname.slice('/api/admin/media/'.length));
+    } catch {
+      return jsonResponse({ error: 'Invalid filename' }, 400);
+    }
     if (!isSafeFilename(filename) || !env.PORTFOLIO_KV) {
       return jsonResponse({ error: 'File not found' }, 404);
     }

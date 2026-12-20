@@ -107,6 +107,8 @@ const ALLOWED_MIME_TO_EXT: Record<string, string> = {
   'image/png': '.png',
   'image/webp': '.webp',
   'image/gif': '.gif',
+  'image/x-icon': '.ico',
+  'image/vnd.microsoft.icon': '.ico',
   'video/mp4': '.mp4',
   'video/webm': '.webm',
   'application/pdf': '.pdf',
@@ -122,6 +124,9 @@ function resolveUploadExt(mimetype: string, originalname: string): string | null
   const lowerName = (originalname || '').toLowerCase();
   if (lowerName.endsWith('.json')) {
     return '.json';
+  }
+  if (lowerName.endsWith('.ico')) {
+    return '.ico';
   }
   return null;
 }
@@ -196,6 +201,12 @@ app.get('/uploads/:filename', (req, res) => {
   if (ext === '.pdf') {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'inline');
+  } else if (ext === '.ico') {
+    res.setHeader('Content-Type', 'image/x-icon');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; img-src 'self'; sandbox"
+    );
   } else if (ext === '.json') {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
@@ -405,8 +416,12 @@ app.post('/api/admin/password', adminApiLimiter, requireAdminAuth, (req, res) =>
 // ---------- PROTECTED ADMIN CMS ROUTES ----------
 
 app.put('/api/admin/portfolio', adminApiLimiter, requireAdminAuth, (req, res) => {
-  const saved = writePortfolio(req.body);
-  res.json(saved);
+  try {
+    const saved = writePortfolio(req.body);
+    res.json(saved);
+  } catch {
+    res.status(500).json({ error: 'Failed to save portfolio data' });
+  }
 });
 
 app.post('/api/admin/portfolio/reset', adminApiLimiter, requireAdminAuth, (_req, res) => {
@@ -476,8 +491,12 @@ app.delete('/api/admin/media/:filename', adminApiLimiter, requireAdminAuth, (req
     res.status(404).json({ error: 'File not found' });
     return;
   }
-  fs.unlinkSync(resolved);
-  res.json({ ok: true });
+  try {
+    fs.unlinkSync(resolved);
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Failed to delete media file' });
+  }
 });
 
 app.get('/api/admin/security', adminApiLimiter, requireAdminAuth, (_req, res) => {
@@ -505,6 +524,37 @@ app.put('/api/admin/security', adminApiLimiter, requireAdminAuth, (req, res) => 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found' });
 });
+
+// JSON error middleware (handles malformed JSON, payload limits, and unexpected route errors)
+app.use(
+  (
+    err: Error & { status?: number; type?: string },
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const status =
+      typeof err.status === 'number' && err.status >= 400 && err.status < 600
+        ? err.status
+        : 500;
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+      res.status(status).json({
+        error:
+          err.type === 'entity.too.large'
+            ? 'Request payload is too large.'
+            : status === 400
+              ? 'Invalid request payload.'
+              : 'Internal server error',
+      });
+      return;
+    }
+    res.status(status).type('text/plain').send('Internal Server Error');
+  }
+);
 
 // ---------- FRONTEND VITE / STATIC SERVING ----------
 

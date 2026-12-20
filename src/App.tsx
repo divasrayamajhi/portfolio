@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_PORTFOLIO } from './data/defaultPortfolio.ts';
 import type { PortfolioData } from './types/portfolio.ts';
-import { buildBackgroundLayer, buildThemeCssVars } from './utils/themeStyle.ts';
+import { buildBackgroundLayer, buildThemeCssVars, getSafeHref } from './utils/themeStyle.ts';
 import { CustomCursor } from './components/public/CustomCursor.tsx';
 import { EntryGate } from './components/public/EntryGate.tsx';
 import { PublicNav } from './components/public/PublicNav.tsx';
@@ -101,6 +101,88 @@ export default function App() {
     document.documentElement.style.backgroundColor = portfolio.theme.backgroundColor;
     document.body.style.backgroundColor = portfolio.theme.backgroundColor;
   }, [portfolio.theme.backgroundColor]);
+
+  // Sync website title, favicon, and SEO/social metadata from CMS siteMeta
+  useEffect(() => {
+    const meta = portfolio.siteMeta;
+    if (!meta) return;
+
+    const upsertMeta = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+      if (!content) {
+        if (el) el.remove();
+        return;
+      }
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    const upsertLink = (rel: string, href: string, type?: string) => {
+      let el = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+      if (!href || href === '#') {
+        if (el) el.remove();
+        return;
+      }
+      if (!el) {
+        el = document.createElement('link');
+        el.setAttribute('rel', rel);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('href', href);
+      if (type) {
+        el.setAttribute('type', type);
+      } else {
+        el.removeAttribute('type');
+      }
+    };
+
+    if (meta.siteTitle) {
+      document.title = meta.siteTitle;
+    }
+
+    upsertMeta('name', 'description', meta.metaDescription || '');
+    upsertMeta('name', 'keywords', meta.metaKeywords || '');
+    upsertMeta('name', 'author', meta.author || '');
+    upsertMeta('name', 'theme-color', meta.themeColor || '');
+    upsertMeta('property', 'og:title', meta.siteTitle || '');
+    upsertMeta('property', 'og:description', meta.metaDescription || '');
+    upsertMeta('name', 'twitter:title', meta.siteTitle || '');
+    upsertMeta('name', 'twitter:description', meta.metaDescription || '');
+
+    const safeOgImage = meta.ogImageUrl ? getSafeHref(meta.ogImageUrl) : '';
+    upsertMeta('property', 'og:image', safeOgImage !== '#' ? safeOgImage : '');
+    upsertMeta('name', 'twitter:image', safeOgImage !== '#' ? safeOgImage : '');
+
+    const safeCanonical = meta.canonicalUrl ? getSafeHref(meta.canonicalUrl) : '';
+    upsertLink('canonical', safeCanonical);
+
+    const safeFavicon = meta.faviconUrl ? getSafeHref(meta.faviconUrl) : '';
+    if (safeFavicon && safeFavicon !== '#') {
+      const lowerFav = safeFavicon.split(/[?#]/)[0].toLowerCase();
+      const favType = lowerFav.endsWith('.ico')
+        ? 'image/x-icon'
+        : lowerFav.endsWith('.webp')
+          ? 'image/webp'
+          : lowerFav.endsWith('.jpg') || lowerFav.endsWith('.jpeg')
+            ? 'image/jpeg'
+            : lowerFav.endsWith('.gif')
+              ? 'image/gif'
+              : 'image/png';
+      upsertLink('icon', safeFavicon, favType);
+      upsertLink('shortcut icon', safeFavicon, favType);
+    }
+
+    const safeAppleIcon = meta.appleTouchIconUrl
+      ? getSafeHref(meta.appleTouchIconUrl)
+      : safeFavicon;
+    if (safeAppleIcon && safeAppleIcon !== '#') {
+      upsertLink('apple-touch-icon', safeAppleIcon);
+    }
+  }, [portfolio.siteMeta]);
 
   // Complete EntryGate unmount after parallax transition finishes
   useEffect(() => {

@@ -188,13 +188,17 @@ export async function getSigningSecret(env: CfEnv): Promise<string> {
     return env.SESSION_SECRET.trim();
   }
   if (env.PORTFOLIO_KV) {
-    const existing = await env.PORTFOLIO_KV.get('sys:session_secret');
-    if (existing && existing.length >= 32) {
-      return existing;
+    try {
+      const existing = await env.PORTFOLIO_KV.get('sys:session_secret');
+      if (existing && existing.length >= 32) {
+        return existing;
+      }
+      const generated = randomHex(32);
+      await env.PORTFOLIO_KV.put('sys:session_secret', generated);
+      return generated;
+    } catch {
+      // Fall through to deterministic/ephemeral secret if KV is temporarily unavailable
     }
-    const generated = randomHex(32);
-    await env.PORTFOLIO_KV.put('sys:session_secret', generated);
-    return generated;
   }
   if (env.ADMIN_PASSWORD && env.ADMIN_PASSWORD.trim().length > 0) {
     // Deterministic across stateless Cloudflare isolates when only ADMIN_PASSWORD is set
@@ -325,12 +329,16 @@ export async function verifyEdgeChallenge(
   }
 
   if (env.PORTFOLIO_KV) {
-    const usedKey = `used_challenge:${id}`;
-    const alreadyUsed = await env.PORTFOLIO_KV.get(usedKey);
-    if (alreadyUsed) {
-      return { ok: false, reason: 'Security challenge already used. Please retry.' };
+    try {
+      const usedKey = `used_challenge:${id}`;
+      const alreadyUsed = await env.PORTFOLIO_KV.get(usedKey);
+      if (alreadyUsed) {
+        return { ok: false, reason: 'Security challenge already used. Please retry.' };
+      }
+      await env.PORTFOLIO_KV.put(usedKey, '1', { expirationTtl: 600 });
+    } catch {
+      // Allow valid signed challenge if KV nonce tracking fails transiently
     }
-    await env.PORTFOLIO_KV.put(usedKey, '1', { expirationTtl: 600 });
   }
 
   return { ok: true };
@@ -384,8 +392,12 @@ export async function verifyEdgeSessionToken(
       return null;
     }
     if (env.PORTFOLIO_KV) {
-      const revoked = await env.PORTFOLIO_KV.get(`revoked_sid:${parsed.sid}`);
-      if (revoked) return null;
+      try {
+        const revoked = await env.PORTFOLIO_KV.get(`revoked_sid:${parsed.sid}`);
+        if (revoked) return null;
+      } catch {
+        // Ignore transient KV error on revocation lookup
+      }
     }
     return { username: parsed.u, sid: parsed.sid };
   } catch {
@@ -398,11 +410,15 @@ export async function revokeEdgeSessionToken(
   token: string | undefined
 ): Promise<void> {
   if (!env.PORTFOLIO_KV || !token) return;
-  const session = await verifyEdgeSessionToken(env, token);
-  if (session) {
-    await env.PORTFOLIO_KV.put(`revoked_sid:${session.sid}`, '1', {
-      expirationTtl: 60 * 60 * 9,
-    });
+  try {
+    const session = await verifyEdgeSessionToken(env, token);
+    if (session) {
+      await env.PORTFOLIO_KV.put(`revoked_sid:${session.sid}`, '1', {
+        expirationTtl: 60 * 60 * 9,
+      });
+    }
+  } catch {
+    // Non-blocking revocation
   }
 }
 
@@ -559,18 +575,22 @@ export async function checkEdgeLoginLockout(
   ip: string
 ): Promise<{ locked: boolean; retryAfterSec: number }> {
   if (!env.PORTFOLIO_KV) return { locked: false, retryAfterSec: 0 };
-  const ipHash = (await sha256Hex(ip)).slice(0, 24);
-  const state = (await env.PORTFOLIO_KV.get(
-    `lockout:${ipHash}`,
-    'json'
-  )) as { failures: number; lockedUntil: number } | null;
-  if (!state) return { locked: false, retryAfterSec: 0 };
-  const now = Date.now();
-  if (state.lockedUntil > now) {
-    return {
-      locked: true,
-      retryAfterSec: Math.ceil((state.lockedUntil - now) / 1000),
-    };
+  try {
+    const ipHash = (await sha256Hex(ip)).slice(0, 24);
+    const state = (await env.PORTFOLIO_KV.get(
+      `lockout:${ipHash}`,
+      'json'
+    )) as { failures: number; lockedUntil: number } | null;
+    if (!state) return { locked: false, retryAfterSec: 0 };
+    const now = Date.now();
+    if (state.lockedUntil > now) {
+      return {
+        locked: true,
+        retryAfterSec: Math.ceil((state.lockedUntil - now) / 1000),
+      };
+    }
+  } catch {
+    // Non-blocking lockout read
   }
   return { locked: false, retryAfterSec: 0 };
 }
@@ -584,31 +604,35 @@ export async function recordEdgeLoginFailure(
   if (!env.PORTFOLIO_KV) {
     return { locked: false, remaining: Math.max(0, maxAttempts - 1) };
   }
-  const ipHash = (await sha256Hex(ip)).slice(0, 24);
-  const key = `lockout:${ipHash}`;
-  const current =
-    ((await env.PORTFOLIO_KV.get(key, 'json')) as {
-      failures: number;
-      lockedUntil: number;
-    } | null) || { failures: 0, lockedUntil: 0 };
+  try {
+    const ipHash = (await sha256Hex(ip)).slice(0, 24);
+    const key = `lockout:${ipHash}`;
+    const current =
+      ((await env.PORTFOLIO_KV.get(key, 'json')) as {
+        failures: number;
+        lockedUntil: number;
+      } | null) || { failures: 0, lockedUntil: 0 };
 
-  const now = Date.now();
-  const failures = current.lockedUntil > now ? current.failures : current.failures + 1;
-  if (failures >= maxAttempts) {
+    const now = Date.now();
+    const failures = current.lockedUntil > now ? current.failures : current.failures + 1;
+    if (failures >= maxAttempts) {
+      await env.PORTFOLIO_KV.put(
+        key,
+        JSON.stringify({ failures: 0, lockedUntil: now + lockoutMinutes * 60 * 1000 }),
+        { expirationTtl: Math.max(60, lockoutMinutes * 60 + 60) }
+      );
+      return { locked: true, remaining: 0 };
+    }
+
     await env.PORTFOLIO_KV.put(
       key,
-      JSON.stringify({ failures: 0, lockedUntil: now + lockoutMinutes * 60 * 1000 }),
-      { expirationTtl: Math.max(60, lockoutMinutes * 60 + 60) }
+      JSON.stringify({ failures, lockedUntil: 0 }),
+      { expirationTtl: 1800 }
     );
-    return { locked: true, remaining: 0 };
+    return { locked: false, remaining: Math.max(0, maxAttempts - failures) };
+  } catch {
+    return { locked: false, remaining: Math.max(0, maxAttempts - 1) };
   }
-
-  await env.PORTFOLIO_KV.put(
-    key,
-    JSON.stringify({ failures, lockedUntil: 0 }),
-    { expirationTtl: 1800 }
-  );
-  return { locked: false, remaining: Math.max(0, maxAttempts - failures) };
 }
 
 export async function clearEdgeLoginFailures(
@@ -616,8 +640,12 @@ export async function clearEdgeLoginFailures(
   ip: string
 ): Promise<void> {
   if (!env.PORTFOLIO_KV) return;
-  const ipHash = (await sha256Hex(ip)).slice(0, 24);
-  await env.PORTFOLIO_KV.delete(`lockout:${ipHash}`);
+  try {
+    const ipHash = (await sha256Hex(ip)).slice(0, 24);
+    await env.PORTFOLIO_KV.delete(`lockout:${ipHash}`);
+  } catch {
+    // Non-blocking cleanup
+  }
 }
 
 export async function readStoredEdgeAdminAuth(

@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   FolderOpen,
+  Globe,
   Layers,
   Loader2,
   LogOut,
@@ -42,6 +43,7 @@ import { ProjectEditor } from './ProjectEditor.tsx';
 import { TextStyleControls } from './TextStyleControls.tsx';
 
 type AdminTab =
+  | 'site'
   | 'theme'
   | 'cursor'
   | 'entry'
@@ -344,6 +346,7 @@ export function AdminDashboard({
   };
 
   const navItems: { id: AdminTab; label: string; icon: typeof Palette }[] = [
+    { id: 'site', label: 'Site Title & Favicon', icon: Globe },
     { id: 'theme', label: 'Theme & Background', icon: Palette },
     { id: 'cursor', label: 'Cursor Pointer', icon: MousePointer2 },
     { id: 'entry', label: 'Entry Gate', icon: Sparkles },
@@ -475,6 +478,203 @@ export function AdminDashboard({
               >
                 Dismiss
               </button>
+            </div>
+          )}
+
+          {/* TAB 0: SITE IDENTITY, TITLE, FAVICON & SEO */}
+          {activeTab === 'site' && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-xl font-bold text-white">Website Title, Favicon & Metadata</h2>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Customize how your portfolio appears in browser tabs, bookmarks, mobile home screens, search engines, and link previews.
+                </p>
+              </div>
+
+              {/* Live Browser Tab Preview */}
+              <div className="rounded-lg border border-zinc-800 bg-[#0E0E12] p-5 space-y-3">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                  Browser Tab Preview
+                </p>
+                <div className="rounded-md bg-zinc-950 border border-zinc-800 pt-2.5 px-3 pb-0 overflow-hidden">
+                  <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-t-md bg-[#17171E] border-t border-x border-zinc-800 max-w-full sm:max-w-xs">
+                    {draft.siteMeta.faviconUrl ? (
+                      <img
+                        src={getSafeHref(draft.siteMeta.faviconUrl)}
+                        alt="Favicon preview"
+                        referrerPolicy="no-referrer"
+                        className="w-4 h-4 rounded-xs object-contain shrink-0"
+                      />
+                    ) : (
+                      <Globe className="w-4 h-4 text-violet-400 shrink-0" />
+                    )}
+                    <span className="text-xs font-medium text-zinc-100 truncate">
+                      {draft.siteMeta.siteTitle || 'Untitled Website'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Website Title & SEO Details */}
+              <div className="rounded-lg border border-zinc-800 bg-[#0E0E12] p-6 space-y-5">
+                <h3 className="text-sm font-semibold text-white">1. Title, Description & Author</h3>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      Website Title (Browser Tab &amp; Search Title)
+                    </label>
+                    <input
+                      type="text"
+                      value={draft.siteMeta.siteTitle}
+                      onChange={(e) =>
+                        mutateDraft((p) => ({
+                          ...p,
+                          siteMeta: { ...p.siteMeta, siteTitle: e.target.value },
+                        }))
+                      }
+                      placeholder="Divas Rayamajhi — Visual Designer"
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      Author Name
+                    </label>
+                    <input
+                      type="text"
+                      value={draft.siteMeta.author}
+                      onChange={(e) =>
+                        mutateDraft((p) => ({
+                          ...p,
+                          siteMeta: { ...p.siteMeta, author: e.target.value },
+                        }))
+                      }
+                      placeholder="Divas Rayamajhi"
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                    Meta Description (SEO &amp; Link Preview Subtitle)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={draft.siteMeta.metaDescription}
+                    onChange={(e) =>
+                      mutateDraft((p) => ({
+                        ...p,
+                        siteMeta: { ...p.siteMeta, metaDescription: e.target.value },
+                      }))
+                    }
+                    placeholder="Short summary of your portfolio for Google search and social shares..."
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      Meta Keywords (comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      value={draft.siteMeta.metaKeywords}
+                      onChange={(e) =>
+                        mutateDraft((p) => ({
+                          ...p,
+                          siteMeta: { ...p.siteMeta, metaKeywords: e.target.value },
+                        }))
+                      }
+                      placeholder="Visual Designer, Motion Design, Brand Identity"
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      Canonical Website URL (optional)
+                    </label>
+                    <input
+                      type="url"
+                      value={draft.siteMeta.canonicalUrl}
+                      onChange={(e) =>
+                        mutateDraft((p) => ({
+                          ...p,
+                          siteMeta: { ...p.siteMeta, canonicalUrl: e.target.value },
+                        }))
+                      }
+                      placeholder="https://divasrayamajhi.com"
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Icons, Social Share Image & Theme Color */}
+              <div className="rounded-lg border border-zinc-800 bg-[#0E0E12] p-6 space-y-5">
+                <h3 className="text-sm font-semibold text-white">
+                  2. Favicon, Mobile Icon, Social Preview &amp; Browser Color
+                </h3>
+
+                <MediaUploadField
+                  label="Website Favicon (Browser Tab Icon)"
+                  value={draft.siteMeta.faviconUrl}
+                  onChange={(url) =>
+                    mutateDraft((p) => ({
+                      ...p,
+                      siteMeta: { ...p.siteMeta, faviconUrl: url },
+                    }))
+                  }
+                  authToken={authToken}
+                  accept="image/png,image/x-icon,image/vnd.microsoft.icon,image/webp,image/jpeg,image/gif,.ico"
+                  hint="Recommended square 32×32 or 64×64 PNG or ICO"
+                />
+
+                <MediaUploadField
+                  label="Apple Touch Icon (iOS / Mobile Bookmark Icon — optional)"
+                  value={draft.siteMeta.appleTouchIconUrl}
+                  onChange={(url) =>
+                    mutateDraft((p) => ({
+                      ...p,
+                      siteMeta: { ...p.siteMeta, appleTouchIconUrl: url },
+                    }))
+                  }
+                  authToken={authToken}
+                  accept="image/png,image/webp,image/jpeg"
+                  hint="Recommended 180×180 PNG (falls back to Favicon if empty)"
+                />
+
+                <MediaUploadField
+                  label="Social Share / Open Graph Image (WhatsApp, LinkedIn, X)"
+                  value={draft.siteMeta.ogImageUrl}
+                  onChange={(url) =>
+                    mutateDraft((p) => ({
+                      ...p,
+                      siteMeta: { ...p.siteMeta, ogImageUrl: url },
+                    }))
+                  }
+                  authToken={authToken}
+                  accept="image/jpeg,image/png,image/webp"
+                  hint="Recommended 1200×630 JPG or PNG"
+                />
+
+                <div className="max-w-xs pt-2">
+                  <ColorControl
+                    label="Mobile Browser Theme Color"
+                    value={draft.siteMeta.themeColor}
+                    onChange={(v) =>
+                      mutateDraft((p) => ({
+                        ...p,
+                        siteMeta: { ...p.siteMeta, themeColor: v },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
             </div>
           )}
 

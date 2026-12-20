@@ -93,6 +93,19 @@ export const DEFAULT_BODY_TEXT_STYLE: TextStyleConfig = {
 };
 
 export const DEFAULT_PORTFOLIO: PortfolioData = {
+  siteMeta: {
+    siteTitle: 'Divas Rayamajhi — Visual Designer',
+    metaDescription:
+      'Portfolio of Divas Rayamajhi, Visual Designer based in Bharatpur, Chitwan — motion design, brand identity, and creative direction.',
+    metaKeywords:
+      'Visual Designer, Motion Design, Brand Identity, Creative Direction, Bharatpur, Chitwan, Nepal, Portfolio',
+    author: 'Divas Rayamajhi',
+    faviconUrl: '',
+    appleTouchIconUrl: '',
+    ogImageUrl: '',
+    themeColor: '#070709',
+    canonicalUrl: '',
+  },
   theme: {
     backgroundColor: '#070709',
     surfaceColor: '#0E0E12',
