@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { MediaAssetItem, WorkProject } from '../../types/portfolio.ts';
 import { getSafeHref } from '../../utils/themeStyle.ts';
+import { resetScrollInstant } from '../../utils/smoothParallax.ts';
 import { ParallaxLayer, SpatialCard } from './SpatialMotion.tsx';
 
 interface ProjectDetailViewProps {
@@ -250,8 +251,8 @@ function MediaFrame({
   return (
     <figure className="w-full group">
       <SpatialCard
-        tiltMax={3.4}
-        liftPx={6}
+        tiltMax={1.8}
+        liftPx={4}
         role="button"
         tabIndex={0}
         onClick={() => onOpenLightbox(item)}
@@ -262,7 +263,6 @@ function MediaFrame({
           }
         }}
         className={`relative w-full ${aspectClass} rounded-xl border cursor-pointer bg-black`}
-        style={{ borderColor: 'var(--border)' }}
       >
         <img
           src={safeUrl}
@@ -293,7 +293,7 @@ export function ProjectDetailView({
   const [lightboxItem, setLightboxItem] = useState<MediaAssetItem | null>(null);
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    resetScrollInstant(0);
   }, [project.slug]);
 
   useEffect(() => {
@@ -358,7 +358,7 @@ export function ProjectDetailView({
         )}
 
         {/* Project Headline & Intro */}
-        <ParallaxLayer speed={-0.09} maxShift={18} desktopOnly>
+        <ParallaxLayer speed={0.06} maxShift={14} desktopOnly>
           <header className="mb-14">
             <p
               className="font-mono-kicker text-xs uppercase mb-4"
@@ -392,10 +392,9 @@ export function ProjectDetailView({
                 <SpatialCard
                   key={block.id}
                   as="section"
-                  tiltMax={2.2}
-                  liftPx={5}
+                  tiltMax={1.1}
+                  liftPx={3}
                   className="portfolio-surface border rounded-xl p-7 sm:p-10"
-                  style={{ borderColor: 'var(--border)' }}
                 >
                   {block.heading && (
                     <h2

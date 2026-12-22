@@ -7,7 +7,7 @@ interface CapabilitiesSectionProps {
   capabilities: CapabilitiesConfig;
 }
 
-const COLUMN_PARALLAX_SPEEDS = [0.06, 0.2, 0.12];
+const COLUMN_PARALLAX_SPEEDS = [0.06, 0.14, 0.09];
 
 export function CapabilitiesSection({ capabilities }: CapabilitiesSectionProps) {
   return (
@@ -17,7 +17,7 @@ export function CapabilitiesSection({ capabilities }: CapabilitiesSectionProps) 
       className="py-20 sm:py-28 lg:py-32 px-5 sm:px-10 lg:px-16 scroll-mt-16"
     >
       <div className="w-full max-w-[1240px] mx-auto">
-        <ParallaxLayer speed={-0.1} maxShift={18} desktopOnly>
+        <ParallaxLayer speed={0.05} maxShift={12} desktopOnly>
           <p
             className="font-mono-kicker text-xs uppercase mb-5"
             style={{ color: 'var(--accent)' }}
@@ -44,17 +44,14 @@ export function CapabilitiesSection({ capabilities }: CapabilitiesSectionProps) 
             <ParallaxLayer
               key={group.id}
               speed={COLUMN_PARALLAX_SPEEDS[idx % COLUMN_PARALLAX_SPEEDS.length]}
-              maxShift={24}
+              maxShift={18}
               desktopOnly
               className="h-full"
             >
               <SpatialCard
-                tiltMax={4.2}
-                liftPx={7}
-                className="portfolio-surface rounded-md border p-6 sm:p-8"
-                style={{
-                  borderColor: 'var(--border)',
-                }}
+                tiltMax={1.8}
+                liftPx={4}
+                className="portfolio-surface rounded-lg border p-6 sm:p-8"
               >
                 <h3
                   className="font-mono-kicker text-xs uppercase mb-5"

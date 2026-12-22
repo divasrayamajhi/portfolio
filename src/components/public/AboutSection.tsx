@@ -27,14 +27,13 @@ export function AboutSection({ about }: AboutSectionProps) {
         </p>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch gap-8 sm:gap-10 lg:gap-14">
-          {/* Left: Floating hairline-bordered studio monochrome portrait with parallax + 3D tilt */}
-          <ParallaxLayer speed={0.2} maxShift={34} desktopOnly className="lg:col-span-6">
+          {/* Left: Floating hairline-bordered studio monochrome portrait with parallax + subtle 3D tilt */}
+          <ParallaxLayer speed={0.22} maxShift={28} desktopOnly className="lg:col-span-6 h-full">
             <SpatialCard
-              tiltMax={3.6}
-              liftPx={7}
+              tiltMax={1.8}
+              liftPx={4}
               className="group w-full aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[440px] rounded-lg border flex items-center justify-center"
               style={{
-                borderColor: 'var(--border)',
                 backgroundColor: '#050507',
               }}
             >
@@ -44,7 +43,7 @@ export function AboutSection({ about }: AboutSectionProps) {
                   alt={about.portraitAlt}
                   referrerPolicy="no-referrer"
                   onError={() => setImgError(true)}
-                  className="w-full h-full object-cover object-top grayscale contrast-110 transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                  className="w-full h-full object-cover object-top grayscale contrast-110 transition-transform duration-500 ease-out group-hover:scale-[1.025]"
                 />
               ) : (
                 <div className="p-10 text-center">
@@ -64,8 +63,8 @@ export function AboutSection({ about }: AboutSectionProps) {
 
           {/* Right: WHO I AM. + editorial bio paragraphs gliding on a softer parallax plane */}
           <ParallaxLayer
-            speed={-0.1}
-            maxShift={20}
+            speed={0.07}
+            maxShift={14}
             desktopOnly
             className="lg:col-span-6 flex flex-col justify-center min-w-0"
           >

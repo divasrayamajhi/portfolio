@@ -1,8 +1,9 @@
 /**
  * Smooth inertial scroll controller + coordinated programmatic smooth scrolling.
- * - Uses requestAnimationFrame exponential damping for silky desktop wheel gliding.
+ * - Calibrated for both discrete mouse wheels and high-frequency trackpads.
  * - Automatically yields to touch devices, prefers-reduced-motion, scrollable modals,
- *   textareas/selects, and iframes (such as the inbuilt PDF viewer).
+ *   form inputs, and iframes (such as the inbuilt PDF viewer).
+ * - Exposes resetScrollInstant() so route transitions never fight active inertia.
  */
 
 let targetScrollY = 0;
@@ -10,6 +11,7 @@ let currentScrollY = 0;
 let rafId: number | null = null;
 let isAnimating = false;
 let isEnabled = false;
+let activeDamping = 0.14;
 
 function prefersReducedMotion(): boolean {
   return (
@@ -25,6 +27,14 @@ function getMaxScrollY(): number {
   );
 }
 
+function stopAnimation() {
+  isAnimating = false;
+  if (rafId !== null) {
+    window.cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+}
+
 function hasScrollableAncestor(target: EventTarget | null, deltaY: number): boolean {
   let node = target as HTMLElement | null;
   while (node && node !== document.body && node !== document.documentElement) {
@@ -33,6 +43,9 @@ function hasScrollableAncestor(target: EventTarget | null, deltaY: number): bool
       node.tagName === 'TEXTAREA' ||
       node.tagName === 'SELECT'
     ) {
+      return true;
+    }
+    if (node.getAttribute('role') === 'dialog') {
       return true;
     }
     const style = window.getComputedStyle(node);
@@ -45,10 +58,6 @@ function hasScrollableAncestor(target: EventTarget | null, deltaY: number): bool
       if (canScrollUp || canScrollDown) {
         return true;
       }
-      // Inside a dialog/modal container, never scroll the background page
-      if (node.closest('[role="dialog"]')) {
-        return true;
-      }
     }
     node = node.parentElement;
   }
@@ -57,8 +66,7 @@ function hasScrollableAncestor(target: EventTarget | null, deltaY: number): bool
 
 function stepScroll() {
   if (!isEnabled) {
-    isAnimating = false;
-    rafId = null;
+    stopAnimation();
     return;
   }
 
@@ -66,16 +74,14 @@ function stepScroll() {
   targetScrollY = Math.max(0, Math.min(maxScroll, targetScrollY));
 
   const diff = targetScrollY - currentScrollY;
-  if (Math.abs(diff) < 0.45) {
+  if (Math.abs(diff) < 0.35) {
     currentScrollY = targetScrollY;
     window.scrollTo(0, Math.round(currentScrollY));
-    isAnimating = false;
-    rafId = null;
+    stopAnimation();
     return;
   }
 
-  // Smooth cinematic damping (responsive yet velvety)
-  currentScrollY += diff * 0.11;
+  currentScrollY += diff * activeDamping;
   window.scrollTo(0, currentScrollY);
   rafId = window.requestAnimationFrame(stepScroll);
 }
@@ -88,7 +94,6 @@ function startAnimation() {
 
 function handleWheel(e: WheelEvent) {
   if (!isEnabled) return;
-  // Never hijack pinch-to-zoom or horizontal trackpad swipes
   if (e.ctrlKey || e.metaKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
     return;
   }
@@ -100,13 +105,16 @@ function handleWheel(e: WheelEvent) {
 
   let delta = e.deltaY;
   if (e.deltaMode === 1) {
-    delta *= 36;
+    delta *= 34;
   } else if (e.deltaMode === 2) {
     delta *= window.innerHeight * 0.85;
   }
 
-  // Gentle multiplier for natural smooth momentum
-  const clampedDelta = Math.max(-240, Math.min(240, delta * 1.05));
+  // Trackpads send smaller frequent deltas; use tighter damping so they stay responsive
+  const isTrackpadLike = e.deltaMode === 0 && Math.abs(delta) < 42;
+  activeDamping = isTrackpadLike ? 0.22 : 0.13;
+
+  const clampedDelta = Math.max(-220, Math.min(220, delta));
 
   if (!isAnimating) {
     currentScrollY = window.scrollY;
@@ -118,22 +126,17 @@ function handleWheel(e: WheelEvent) {
 }
 
 function handleNativeScroll() {
-  // Keep target synced when user drags scrollbar, uses keyboard, or touches screen
   if (!isAnimating) {
     currentScrollY = window.scrollY;
     targetScrollY = window.scrollY;
   }
 }
 
-function handleKeyOrPointerInterrupt() {
+function handleInterrupt() {
   if (isAnimating) {
-    targetScrollY = window.scrollY;
+    stopAnimation();
     currentScrollY = window.scrollY;
-    isAnimating = false;
-    if (rafId !== null) {
-      window.cancelAnimationFrame(rafId);
-      rafId = null;
-    }
+    targetScrollY = window.scrollY;
   }
 }
 
@@ -150,21 +153,28 @@ export function enableSmoothScroll(): () => void {
 
   window.addEventListener('wheel', handleWheel, { passive: false });
   window.addEventListener('scroll', handleNativeScroll, { passive: true });
-  window.addEventListener('mousedown', handleKeyOrPointerInterrupt, { passive: true });
-  window.addEventListener('touchstart', handleKeyOrPointerInterrupt, { passive: true });
+  window.addEventListener('mousedown', handleInterrupt, { passive: true });
+  window.addEventListener('touchstart', handleInterrupt, { passive: true });
+  window.addEventListener('keydown', handleInterrupt, { passive: true });
 
   return () => {
     isEnabled = false;
-    isAnimating = false;
-    if (rafId !== null) {
-      window.cancelAnimationFrame(rafId);
-      rafId = null;
-    }
+    stopAnimation();
     window.removeEventListener('wheel', handleWheel);
     window.removeEventListener('scroll', handleNativeScroll);
-    window.removeEventListener('mousedown', handleKeyOrPointerInterrupt);
-    window.removeEventListener('touchstart', handleKeyOrPointerInterrupt);
+    window.removeEventListener('mousedown', handleInterrupt);
+    window.removeEventListener('touchstart', handleInterrupt);
+    window.removeEventListener('keydown', handleInterrupt);
   };
+}
+
+export function resetScrollInstant(y = 0) {
+  if (typeof window === 'undefined') return;
+  stopAnimation();
+  const clamped = Math.max(0, y);
+  currentScrollY = clamped;
+  targetScrollY = clamped;
+  window.scrollTo({ top: clamped, behavior: 'instant' as ScrollBehavior });
 }
 
 export function smoothScrollToY(y: number) {
@@ -172,11 +182,12 @@ export function smoothScrollToY(y: number) {
   const clamped = Math.max(0, Math.min(getMaxScrollY(), y));
 
   if (prefersReducedMotion()) {
-    window.scrollTo({ top: clamped, behavior: 'auto' });
+    resetScrollInstant(clamped);
     return;
   }
 
   if (isEnabled) {
+    activeDamping = 0.12;
     currentScrollY = window.scrollY;
     targetScrollY = clamped;
     startAnimation();

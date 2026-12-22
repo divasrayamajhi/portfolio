@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_PORTFOLIO } from './data/defaultPortfolio.ts';
 import type { PortfolioData } from './types/portfolio.ts';
 import { buildBackgroundLayer, buildThemeCssVars, getSafeHref } from './utils/themeStyle.ts';
-import { enableSmoothScroll, smoothScrollToSection } from './utils/smoothParallax.ts';
+import {
+  enableSmoothScroll,
+  resetScrollInstant,
+  smoothScrollToSection,
+} from './utils/smoothParallax.ts';
 import { CustomCursor } from './components/public/CustomCursor.tsx';
 import { EntryGate } from './components/public/EntryGate.tsx';
 import { PublicNav } from './components/public/PublicNav.tsx';
@@ -209,7 +213,7 @@ export default function App() {
   }, [route.view, portfolio.entryGate.enabled, entryPhase]);
 
   const handleEnterPortfolio = useCallback(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    resetScrollInstant(0);
     setEntryPhase('transitioning');
   }, []);
 
@@ -238,12 +242,12 @@ export default function App() {
 
   const handleOpenAdmin = useCallback(() => {
     navigate('/admin', { view: 'admin' });
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    resetScrollInstant(0);
   }, [navigate]);
 
   const handleReturnPublic = useCallback(() => {
     navigate('/', { view: 'public' });
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    resetScrollInstant(0);
   }, [navigate]);
 
   const handleAdminLogout = useCallback(async () => {
@@ -370,13 +374,14 @@ export default function App() {
       {isSiteRevealed && (
         <div
           className="relative z-10 transition-all duration-700 ease-out"
-          style={{
-            opacity: entryPhase === 'transitioning' ? 0.96 : 1,
-            transform:
-              entryPhase === 'transitioning'
-                ? 'translate3d(0, 18px, 0)'
-                : 'translate3d(0, 0, 0)',
-          }}
+          style={
+            entryPhase === 'transitioning'
+              ? {
+                  opacity: 0.96,
+                  transform: 'translate3d(0, 18px, 0)',
+                }
+              : undefined
+          }
         >
           <PublicNav
             brandName={brandWordmark}

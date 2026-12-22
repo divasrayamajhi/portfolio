@@ -11,7 +11,7 @@ interface SelectedWorkSectionProps {
   onSelectProject: (slug: string) => void;
 }
 
-const WORK_PARALLAX_SPEEDS = [0.06, 0.22, 0.13];
+const WORK_PARALLAX_SPEEDS = [0.06, 0.15, 0.1];
 
 function WorkCover({ project }: { project: WorkProject }) {
   const [failed, setFailed] = useState(false);
@@ -64,7 +64,7 @@ export function SelectedWorkSection({
       className="py-20 sm:py-28 lg:py-32 px-5 sm:px-10 lg:px-16 scroll-mt-16"
     >
       <div className="w-full max-w-[1240px] mx-auto">
-        <ParallaxLayer speed={-0.1} maxShift={18} desktopOnly>
+        <ParallaxLayer speed={0.05} maxShift={12} desktopOnly>
           <p
             className="font-mono-kicker text-xs uppercase mb-5"
             style={{ color: 'var(--accent)' }}
@@ -91,14 +91,14 @@ export function SelectedWorkSection({
             <ParallaxLayer
               key={project.id}
               speed={WORK_PARALLAX_SPEEDS[idx % WORK_PARALLAX_SPEEDS.length]}
-              maxShift={28}
+              maxShift={20}
               desktopOnly
               className="h-full"
             >
               <SpatialCard
                 as="article"
-                tiltMax={4.6}
-                liftPx={9}
+                tiltMax={2.0}
+                liftPx={5}
                 onClick={() => onSelectProject(project.slug)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
@@ -110,10 +110,9 @@ export function SelectedWorkSection({
                 role="button"
                 dataCursor="interactive"
                 ariaLabel={`Open project ${project.title}`}
-                className="group flex flex-col rounded-md border cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
+                className="group flex flex-col rounded-lg border cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
                 style={{
                   backgroundColor: 'var(--surface)',
-                  borderColor: 'var(--border)',
                   outlineColor: 'var(--accent)',
                 }}
               >

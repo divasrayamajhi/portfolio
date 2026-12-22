@@ -48,7 +48,7 @@ export function HeroSection({
     >
       <div className="w-full max-w-[1240px] mx-auto grid grid-cols-1 lg:grid-cols-12 items-center gap-12 lg:gap-10">
         {/* Left column: Kicker, 2-line display name, bio, CTA pair */}
-        <ParallaxLayer speed={-0.14} maxShift={26} desktopOnly className="lg:col-span-8 min-w-0">
+        <ParallaxLayer speed={0.08} maxShift={18} desktopOnly className="lg:col-span-8 min-w-0">
           <p
             className="font-mono-kicker text-[11px] sm:text-[13px] uppercase mb-6 sm:mb-7"
             style={{ color: 'var(--accent)' }}
@@ -110,7 +110,7 @@ export function HeroSection({
         </ParallaxLayer>
 
         {/* Right column: Luminous orbital halo ring, uploaded image, or Lottie JSON animation */}
-        <ParallaxLayer speed={0.28} maxShift={48} scaleRange={0.025} desktopOnly className="lg:col-span-4 flex items-center justify-center">
+        <ParallaxLayer speed={0.32} maxShift={38} desktopOnly className="lg:col-span-4 flex items-center justify-center">
           {hero.visualMode === 'image' && hasCustomVisual && !heroVisualFailed ? (
             isJsonVisual ? (
               <div className="w-full max-w-[340px] aspect-square flex items-center justify-center overflow-hidden">
@@ -123,10 +123,10 @@ export function HeroSection({
             ) : (
               <div className="w-full max-w-[340px] aspect-square">
                 <SpatialCard
-                  tiltMax={5}
-                  liftPx={8}
+                  tiltMax={2.2}
+                  liftPx={5}
                   className="w-full h-full rounded-xl border"
-                  style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+                  style={{ backgroundColor: 'var(--surface)' }}
                 >
                   <img
                     src={safeVisualHref}

@@ -112,7 +112,7 @@ export function BrandsAndContactSection({
         className="py-20 sm:py-28 lg:py-32 px-5 sm:px-10 lg:px-16 scroll-mt-16"
       >
         <div className="w-full max-w-[1240px] mx-auto">
-          <ParallaxLayer speed={-0.1} maxShift={18} desktopOnly>
+          <ParallaxLayer speed={0.05} maxShift={12} desktopOnly>
             <p
               className="font-mono-kicker text-xs uppercase mb-5"
               style={{ color: 'var(--accent)' }}
@@ -134,12 +134,11 @@ export function BrandsAndContactSection({
             </div>
           </ParallaxLayer>
 
-          <ParallaxLayer speed={0.14} maxShift={24} desktopOnly>
+          <ParallaxLayer speed={0.11} maxShift={18} desktopOnly>
             <SpatialCard
-              tiltMax={2.2}
-              liftPx={6}
-              className="portfolio-surface border rounded-md p-5 sm:p-10"
-              style={{ borderColor: 'var(--border)' }}
+              tiltMax={1.1}
+              liftPx={3}
+              className="portfolio-surface border rounded-lg p-5 sm:p-10"
             >
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-y-6 sm:gap-y-8 gap-x-4 sm:gap-x-6 items-center">
                 {brands.items.map((brand) => (
@@ -164,7 +163,7 @@ export function BrandsAndContactSection({
         className="py-20 sm:py-28 lg:py-32 px-5 sm:px-10 lg:px-16 scroll-mt-16"
       >
         <div className="w-full max-w-[1240px] mx-auto">
-          <ParallaxLayer speed={-0.1} maxShift={18} desktopOnly>
+          <ParallaxLayer speed={0.05} maxShift={12} desktopOnly>
             <p
               className="font-mono-kicker text-xs uppercase mb-5"
               style={{ color: 'var(--accent)' }}
@@ -190,17 +189,16 @@ export function BrandsAndContactSection({
             {testimonials.items.map((item, idx) => (
               <ParallaxLayer
                 key={item.id}
-                speed={idx % 2 === 0 ? 0.08 : 0.2}
-                maxShift={24}
+                speed={idx % 2 === 0 ? 0.07 : 0.14}
+                maxShift={18}
                 desktopOnly
                 className="h-full"
               >
                 <SpatialCard
                   as="blockquote"
-                  tiltMax={3.6}
-                  liftPx={7}
-                  className="portfolio-surface border rounded-md p-6 sm:p-8 flex flex-col justify-between gap-5"
-                  style={{ borderColor: 'var(--border)' }}
+                  tiltMax={1.7}
+                  liftPx={4}
+                  className="portfolio-surface border rounded-lg p-6 sm:p-8 flex flex-col justify-between gap-5"
                 >
                   <div className="flex items-center gap-3.5">
                     <TestimonialAvatar name={item.name} avatarUrl={item.avatarUrl} />
@@ -239,7 +237,7 @@ export function BrandsAndContactSection({
         background={contact.background}
         className="py-24 sm:py-32 lg:py-36 px-5 sm:px-10 lg:px-16 scroll-mt-16"
       >
-        <ParallaxLayer speed={-0.12} maxShift={24} desktopOnly className="w-full max-w-[680px] mx-auto text-center">
+        <ParallaxLayer speed={0.08} maxShift={16} desktopOnly className="w-full max-w-[680px] mx-auto text-center">
           <p
             className="font-mono-kicker text-xs uppercase mb-5"
             style={{ color: 'var(--accent)' }}

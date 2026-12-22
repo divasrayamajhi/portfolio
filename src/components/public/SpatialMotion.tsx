@@ -10,7 +10,7 @@ import {
 } from 'react';
 
 /* ============================================================================
-   Shared Scroll Parallax Engine (single batched rAF loop for 60fps smoothness)
+   Shared Scroll Parallax Engine (feedback-free natural geometry + batched rAF)
    ============================================================================ */
 
 interface ParallaxRegistration {
@@ -18,7 +18,6 @@ interface ParallaxRegistration {
   speed: number;
   maxShift: number;
   desktopOnly: boolean;
-  scaleRange: number;
   currentY: number;
 }
 
@@ -38,7 +37,10 @@ function updateParallaxFrames() {
 
   if (isReducedMotion()) {
     registrations.forEach((reg) => {
-      reg.el.style.transform = '';
+      if (reg.currentY !== 0) {
+        reg.currentY = 0;
+        reg.el.style.transform = '';
+      }
     });
     return;
   }
@@ -48,6 +50,8 @@ function updateParallaxFrames() {
   const isDesktop = vw >= 1024;
   let needsAnotherFrame = false;
 
+  // Batch DOM reads first to prevent layout thrashing
+  const measurements: Array<{ reg: ParallaxRegistration; naturalTop: number; height: number }> = [];
   registrations.forEach((reg) => {
     if (reg.desktopOnly && !isDesktop) {
       if (reg.currentY !== 0) {
@@ -56,43 +60,40 @@ function updateParallaxFrames() {
       }
       return;
     }
-
     const rect = reg.el.getBoundingClientRect();
-    // Skip elements far outside the viewport
-    if (rect.bottom < -vh * 0.6 || rect.top > vh * 1.6) {
+    // Subtract currentY so transform never feeds back into its own measurement
+    const naturalTop = rect.top - reg.currentY;
+    if (naturalTop + rect.height < -vh * 0.6 || naturalTop > vh * 1.6) {
       return;
     }
+    measurements.push({ reg, naturalTop, height: rect.height });
+  });
 
-    // Normalized progress: -1 (below viewport) -> 0 (centered) -> +1 (above viewport)
-    const center = rect.top + rect.height * 0.5;
-    const progress = (vh * 0.5 - center) / (vh * 0.85);
-    const clampedProgress = Math.max(-1.25, Math.min(1.25, progress));
+  // Batch DOM writes
+  for (let i = 0; i < measurements.length; i++) {
+    const { reg, naturalTop, height } = measurements[i];
+    const naturalCenter = naturalTop + height * 0.5;
+    // -1 below viewport -> 0 centered -> +1 above viewport
+    const progress = (vh * 0.5 - naturalCenter) / (vh * 0.9);
+    const clampedProgress = Math.max(-1.15, Math.min(1.15, progress));
 
+    // Negative sign so upper elements drift slightly up and lower elements drift
+    // slightly down — creating airy depth separation without ever colliding rows
     const targetY = Math.max(
       -reg.maxShift,
-      Math.min(reg.maxShift, clampedProgress * reg.speed * 110)
+      Math.min(reg.maxShift, -clampedProgress * reg.speed * 90)
     );
 
-    // Subtle smoothing so parallax layers feel silky even during native jumps
     const delta = targetY - reg.currentY;
-    if (Math.abs(delta) > 0.12) {
-      reg.currentY += delta * 0.18;
+    if (Math.abs(delta) > 0.08) {
+      reg.currentY += delta * 0.16;
       needsAnotherFrame = true;
     } else {
       reg.currentY = targetY;
     }
 
-    const scaleOffset =
-      reg.scaleRange > 0
-        ? 1 + (1 - Math.min(1, Math.abs(clampedProgress))) * reg.scaleRange
-        : 1;
-
-    if (reg.scaleRange > 0) {
-      reg.el.style.transform = `translate3d(0, ${reg.currentY.toFixed(2)}px, 0) scale(${scaleOffset.toFixed(4)})`;
-    } else {
-      reg.el.style.transform = `translate3d(0, ${reg.currentY.toFixed(2)}px, 0)`;
-    }
-  });
+    reg.el.style.transform = `translate3d(0, ${reg.currentY.toFixed(2)}px, 0)`;
+  }
 
   if (needsAnotherFrame && registrations.size > 0) {
     parallaxRafId = window.requestAnimationFrame(updateParallaxFrames);
@@ -125,7 +126,7 @@ function detachGlobalParallaxListenersIfEmpty() {
 }
 
 /* ============================================================================
-   ParallaxLayer: Wraps any element to glide smoothly at a distinct depth speed
+   ParallaxLayer: Smooth feedback-free scroll depth plane
    ============================================================================ */
 
 interface ParallaxLayerProps {
@@ -133,17 +134,15 @@ interface ParallaxLayerProps {
   speed?: number;
   maxShift?: number;
   desktopOnly?: boolean;
-  scaleRange?: number;
   className?: string;
   style?: CSSProperties;
 }
 
 export function ParallaxLayer({
   children,
-  speed = 0.25,
-  maxShift = 42,
+  speed = 0.2,
+  maxShift = 28,
   desktopOnly = false,
-  scaleRange = 0,
   className = '',
   style,
 }: ParallaxLayerProps) {
@@ -158,7 +157,6 @@ export function ParallaxLayer({
       speed,
       maxShift,
       desktopOnly,
-      scaleRange,
       currentY: 0,
     };
 
@@ -171,7 +169,7 @@ export function ParallaxLayer({
       el.style.transform = '';
       detachGlobalParallaxListenersIfEmpty();
     };
-  }, [speed, maxShift, desktopOnly, scaleRange]);
+  }, [speed, maxShift, desktopOnly]);
 
   return (
     <div ref={ref} className={`parallax-layer ${className}`} style={style}>
@@ -181,8 +179,9 @@ export function ParallaxLayer({
 }
 
 /* ============================================================================
-   SpatialCard: Floating 3D interactive card with layered shadows, subtle
-   specular rim, gentle cursor-reactive tilt, and soft ambient light sheen
+   SpatialCard: Weighted, architectural floating card with smooth rAF-damped
+   micro-tilt, neutral studio elevation shadows, and whisper-soft monochrome
+   specular light (zero neon glow or plastic wobble)
    ============================================================================ */
 
 interface SpatialCardProps {
@@ -206,8 +205,8 @@ export function SpatialCard({
   as = 'div',
   className = '',
   style,
-  tiltMax = 4.2,
-  liftPx = 7,
+  tiltMax = 2.1,
+  liftPx = 5,
   interactive = true,
   onClick,
   onKeyDown,
@@ -217,7 +216,19 @@ export function SpatialCard({
   dataCursor,
 }: SpatialCardProps) {
   const cardRef = useRef<HTMLElement | null>(null);
-  const frameRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const stateRef = useRef({
+    rx: 0,
+    ry: 0,
+    lift: 0,
+    targetRx: 0,
+    targetRy: 0,
+    targetLift: 0,
+    glowX: 50,
+    glowY: 20,
+    targetGlowX: 50,
+    targetGlowY: 20,
+  });
   const [isHovered, setIsHovered] = useState(false);
 
   const canTilt = useCallback(() => {
@@ -226,6 +237,54 @@ export function SpatialCard({
     return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   }, [interactive]);
 
+  const animateTilt = useCallback(() => {
+    rafRef.current = null;
+    const el = cardRef.current;
+    if (!el) return;
+
+    const s = stateRef.current;
+    const ease = 0.14;
+
+    s.rx += (s.targetRx - s.rx) * ease;
+    s.ry += (s.targetRy - s.ry) * ease;
+    s.lift += (s.targetLift - s.lift) * ease;
+    s.glowX += (s.targetGlowX - s.glowX) * 0.18;
+    s.glowY += (s.targetGlowY - s.glowY) * 0.18;
+
+    const settled =
+      Math.abs(s.targetRx - s.rx) < 0.015 &&
+      Math.abs(s.targetRy - s.ry) < 0.015 &&
+      Math.abs(s.targetLift - s.lift) < 0.04;
+
+    if (settled) {
+      s.rx = s.targetRx;
+      s.ry = s.targetRy;
+      s.lift = s.targetLift;
+      s.glowX = s.targetGlowX;
+      s.glowY = s.targetGlowY;
+    }
+
+    if (s.rx === 0 && s.ry === 0 && s.lift === 0) {
+      // Clear transform completely at rest so text remains subpixel-crisp
+      el.style.transform = '';
+    } else {
+      el.style.transform = `translate3d(0, ${s.lift.toFixed(2)}px, 0) rotateX(${s.rx.toFixed(3)}deg) rotateY(${s.ry.toFixed(3)}deg)`;
+    }
+
+    el.style.setProperty('--glow-x', `${s.glowX.toFixed(1)}%`);
+    el.style.setProperty('--glow-y', `${s.glowY.toFixed(1)}%`);
+
+    if (!settled) {
+      rafRef.current = window.requestAnimationFrame(animateTilt);
+    }
+  }, []);
+
+  const kickTiltLoop = useCallback(() => {
+    if (rafRef.current === null) {
+      rafRef.current = window.requestAnimationFrame(animateTilt);
+    }
+  }, [animateTilt]);
+
   const handleMouseMove = useCallback(
     (e: MouseEvent<HTMLElement>) => {
       if (!canTilt()) return;
@@ -233,54 +292,44 @@ export function SpatialCard({
       if (!el) return;
 
       const rect = el.getBoundingClientRect();
-      const px = (e.clientX - rect.left) / rect.width;
-      const py = (e.clientY - rect.top) / rect.height;
+      if (rect.width <= 0 || rect.height <= 0) return;
 
-      const rotateY = (px - 0.5) * (tiltMax * 2);
-      const rotateX = (0.5 - py) * (tiltMax * 2);
+      const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
 
-      if (frameRef.current !== null) {
-        window.cancelAnimationFrame(frameRef.current);
-      }
+      const s = stateRef.current;
+      s.targetRy = (px - 0.5) * (tiltMax * 2);
+      s.targetRx = (0.5 - py) * (tiltMax * 2);
+      s.targetLift = -liftPx;
+      s.targetGlowX = px * 100;
+      s.targetGlowY = py * 100;
 
-      frameRef.current = window.requestAnimationFrame(() => {
-        el.style.setProperty('--tilt-rx', `${rotateX.toFixed(2)}deg`);
-        el.style.setProperty('--tilt-ry', `${rotateY.toFixed(2)}deg`);
-        el.style.setProperty('--lift-y', `-${liftPx}px`);
-        el.style.setProperty('--glow-x', `${(px * 100).toFixed(1)}%`);
-        el.style.setProperty('--glow-y', `${(py * 100).toFixed(1)}%`);
-      });
+      kickTiltLoop();
     },
-    [canTilt, tiltMax, liftPx]
+    [canTilt, tiltMax, liftPx, kickTiltLoop]
   );
 
   const handleMouseEnter = useCallback(() => {
     if (!canTilt()) return;
     setIsHovered(true);
-    const el = cardRef.current;
-    if (el) {
-      el.style.setProperty('--lift-y', `-${liftPx}px`);
-    }
-  }, [canTilt, liftPx]);
+    stateRef.current.targetLift = -liftPx;
+    kickTiltLoop();
+  }, [canTilt, liftPx, kickTiltLoop]);
 
   const handleMouseLeave = useCallback(() => {
     setIsHovered(false);
-    if (frameRef.current !== null) {
-      window.cancelAnimationFrame(frameRef.current);
-      frameRef.current = null;
-    }
-    const el = cardRef.current;
-    if (el) {
-      el.style.setProperty('--tilt-rx', '0deg');
-      el.style.setProperty('--tilt-ry', '0deg');
-      el.style.setProperty('--lift-y', '0px');
-    }
-  }, []);
+    const s = stateRef.current;
+    s.targetRx = 0;
+    s.targetRy = 0;
+    s.targetLift = 0;
+    kickTiltLoop();
+  }, [kickTiltLoop]);
 
   useEffect(() => {
     return () => {
-      if (frameRef.current !== null) {
-        window.cancelAnimationFrame(frameRef.current);
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
       }
     };
   }, []);
@@ -305,7 +354,6 @@ export function SpatialCard({
         style={style}
       >
         <span aria-hidden="true" className="spatial-card-sheen" />
-        <span aria-hidden="true" className="spatial-card-rim" />
         {children}
       </Tag>
     </div>
@@ -313,38 +361,34 @@ export function SpatialCard({
 }
 
 /* ============================================================================
-   SpatialBackdrop: Subtle multi-plane ambient depth lighting that drifts
-   slower than page content to evoke a deep 3D studio environment
+   SpatialBackdrop: Whisper-subtle monochrome studio depth vignette (no purple
+   or colored neon overlays) that shifts gently on scroll for quiet spatial depth
    ============================================================================ */
 
 export function SpatialBackdrop() {
-  const layerARef = useRef<HTMLDivElement | null>(null);
-  const layerBRef = useRef<HTMLDivElement | null>(null);
+  const keyLightRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || isReducedMotion()) return;
 
     let raf: number | null = null;
-    const syncBackdrop = () => {
+    const syncLight = () => {
       raf = null;
       const y = window.scrollY || 0;
       const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
       const ratio = Math.min(1, y / max);
 
-      if (layerARef.current) {
-        layerARef.current.style.transform = `translate3d(${(-ratio * 34).toFixed(1)}px, ${(-ratio * 140).toFixed(1)}px, 0)`;
-      }
-      if (layerBRef.current) {
-        layerBRef.current.style.transform = `translate3d(${(ratio * 42).toFixed(1)}px, ${(ratio * 110).toFixed(1)}px, 0)`;
+      if (keyLightRef.current) {
+        keyLightRef.current.style.transform = `translate3d(0, ${(-ratio * 90).toFixed(1)}px, 0)`;
       }
     };
 
     const onScroll = () => {
       if (raf !== null) return;
-      raf = window.requestAnimationFrame(syncBackdrop);
+      raf = window.requestAnimationFrame(syncLight);
     };
 
-    syncBackdrop();
+    syncLight();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', onScroll);
@@ -357,20 +401,13 @@ export function SpatialBackdrop() {
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-[1] overflow-hidden"
     >
+      {/* Pure neutral overhead studio luminance — zero color cast */}
       <div
-        ref={layerARef}
-        className="absolute -top-[18vh] -right-[10vw] w-[58vw] max-w-[780px] aspect-square rounded-full opacity-[0.09] blur-[120px] will-change-transform"
+        ref={keyLightRef}
+        className="absolute -top-[28vh] left-1/2 -translate-x-1/2 w-[110vw] max-w-[1440px] h-[75vh] will-change-transform"
         style={{
           background:
-            'radial-gradient(circle, var(--accent) 0%, var(--halo-mid) 45%, transparent 72%)',
-        }}
-      />
-      <div
-        ref={layerBRef}
-        className="absolute top-[48vh] -left-[14vw] w-[52vw] max-w-[680px] aspect-square rounded-full opacity-[0.07] blur-[130px] will-change-transform"
-        style={{
-          background:
-            'radial-gradient(circle, var(--halo-end) 0%, var(--accent) 42%, transparent 72%)',
+            'radial-gradient(ellipse 65% 55% at 50% 25%, rgba(255, 255, 255, 0.032) 0%, rgba(255, 255, 255, 0.01) 42%, transparent 72%)',
         }}
       />
     </div>
