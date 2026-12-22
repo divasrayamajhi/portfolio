@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_PORTFOLIO } from './data/defaultPortfolio.ts';
 import type { PortfolioData } from './types/portfolio.ts';
 import { buildBackgroundLayer, buildThemeCssVars, getSafeHref } from './utils/themeStyle.ts';
+import { enableSmoothScroll, smoothScrollToSection } from './utils/smoothParallax.ts';
 import { CustomCursor } from './components/public/CustomCursor.tsx';
 import { EntryGate } from './components/public/EntryGate.tsx';
 import { PublicNav } from './components/public/PublicNav.tsx';
@@ -11,6 +12,7 @@ import { CapabilitiesSection } from './components/public/CapabilitiesSection.tsx
 import { SelectedWorkSection } from './components/public/SelectedWorkSection.tsx';
 import { ProjectDetailView } from './components/public/ProjectDetailView.tsx';
 import { BrandsAndContactSection } from './components/public/BrandsAndContactSection.tsx';
+import { SpatialBackdrop } from './components/public/SpatialMotion.tsx';
 import { AdminAuthGate } from './components/admin/AdminAuthGate.tsx';
 import { AdminDashboard } from './components/admin/AdminDashboard.tsx';
 
@@ -197,6 +199,15 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [entryPhase]);
 
+  // Enable silky inertial smooth scrolling on public portfolio views once entered
+  useEffect(() => {
+    const publicScrollable =
+      route.view === 'project' ||
+      (route.view === 'public' && (!portfolio.entryGate.enabled || entryPhase === 'entered'));
+    if (!publicScrollable) return;
+    return enableSmoothScroll();
+  }, [route.view, portfolio.entryGate.enabled, entryPhase]);
+
   const handleEnterPortfolio = useCallback(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     setEntryPhase('transitioning');
@@ -208,15 +219,11 @@ export default function App() {
       if (route.view !== 'public') {
         navigate('/', { view: 'public' });
         setTimeout(() => {
-          const target = document.getElementById(sectionId);
-          if (target) target.scrollIntoView({ behavior: 'smooth' });
+          smoothScrollToSection(sectionId);
         }, 90);
         return;
       }
-      const target = document.getElementById(sectionId);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth' });
-      }
+      smoothScrollToSection(sectionId);
     },
     [route.view, navigate]
   );
@@ -302,6 +309,7 @@ export default function App() {
             style={siteBg.overlayStyle}
           />
         )}
+        <SpatialBackdrop />
         <CustomCursor config={portfolio.theme.cursor} />
         <div className="relative z-10">
           <PublicNav
@@ -340,6 +348,8 @@ export default function App() {
           style={siteBg.overlayStyle}
         />
       )}
+
+      {isSiteRevealed && <SpatialBackdrop />}
 
       <CustomCursor config={portfolio.theme.cursor} />
 

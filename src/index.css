@@ -70,19 +70,27 @@ body {
 .portfolio-btn {
   background-color: var(--btn-bg);
   color: var(--btn-text);
+  box-shadow:
+    0 4px 12px -3px rgba(0, 0, 0, 0.48),
+    0 10px 26px -10px color-mix(in srgb, var(--btn-bg) 52%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
   transition:
     background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
     transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .portfolio-btn:hover {
   background-color: var(--btn-hover);
-  transform: translateY(-1px);
+  transform: translate3d(0, -2px, 0);
+  box-shadow:
+    0 8px 18px -4px rgba(0, 0, 0, 0.56),
+    0 16px 32px -10px color-mix(in srgb, var(--btn-bg) 62%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
 
 .portfolio-btn:active {
-  transform: translateY(0);
+  transform: translate3d(0, 0, 0);
 }
 
 @keyframes halo-orbit {
@@ -201,9 +209,159 @@ body {
   }
 }
 
+/* =========================================
+   3D SPATIAL DEPTH, FLOATING CARDS & PARALLAX
+   ========================================= */
+.parallax-layer {
+  will-change: transform;
+}
+
+.spatial-perspective {
+  perspective: 1150px;
+  transform-style: preserve-3d;
+}
+
+.spatial-card {
+  --tilt-rx: 0deg;
+  --tilt-ry: 0deg;
+  --lift-y: 0px;
+  --glow-x: 50%;
+  --glow-y: 0%;
+  position: relative;
+  overflow: hidden;
+  transform: translate3d(0, var(--lift-y), 0) rotateX(var(--tilt-rx)) rotateY(var(--tilt-ry));
+  transform-origin: center center;
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.36),
+    0 14px 34px -12px rgba(0, 0, 0, 0.68),
+    0 30px 64px -26px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition:
+    transform 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, box-shadow;
+}
+
+/* While actively moving pointer across card, track cursor swiftly without lag */
+.spatial-card[data-spatial-hovered='true'] {
+  transition:
+    transform 110ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms ease,
+    background-color 220ms ease;
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border)) !important;
+  box-shadow:
+    0 8px 18px rgba(0, 0, 0, 0.44),
+    0 26px 56px -14px rgba(0, 0, 0, 0.82),
+    0 42px 84px -28px color-mix(in srgb, var(--accent) 24%, rgba(0, 0, 0, 0.9)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* Subtle fallback hover lift for keyboard focus or non-tilting spatial cards */
+.spatial-card:focus-visible {
+  transform: translate3d(0, -5px, 0);
+  box-shadow:
+    0 8px 18px rgba(0, 0, 0, 0.44),
+    0 24px 52px -14px rgba(0, 0, 0, 0.8),
+    0 34px 72px -24px color-mix(in srgb, var(--accent) 26%, rgba(0, 0, 0, 0.85)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+@media (hover: none) {
+  .spatial-card:active {
+    transform: translate3d(0, -3px, 0) scale(0.992);
+  }
+}
+
+/* Cursor-reactive soft specular sheen */
+.spatial-card-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  background: radial-gradient(
+    460px circle at var(--glow-x) var(--glow-y),
+    color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, 0.11)),
+    transparent 62%
+  );
+  transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.spatial-card[data-spatial-hovered='true'] .spatial-card-sheen {
+  opacity: 1;
+}
+
+/* Crisp top light catch so elevated cards read as physical slabs in 3D space */
+.spatial-card-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.07) 0%,
+    rgba(255, 255, 255, 0.015) 14%,
+    transparent 38%
+  );
+}
+
+/* Elevated floating panel (used for modals, PDF viewer, floating controls) */
+.floating-surface {
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.4),
+    0 20px 48px -14px rgba(0, 0, 0, 0.78),
+    0 36px 80px -24px color-mix(in srgb, var(--accent) 18%, rgba(0, 0, 0, 0.88)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.floating-control {
+  box-shadow:
+    0 6px 18px -4px rgba(0, 0, 0, 0.6),
+    0 12px 28px -8px color-mix(in srgb, var(--btn-bg) 52%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms ease;
+}
+
+.floating-control:hover {
+  transform: translate3d(0, -3px, 0) scale(1.04);
+  box-shadow:
+    0 10px 24px -4px rgba(0, 0, 0, 0.68),
+    0 18px 36px -6px color-mix(in srgb, var(--btn-bg) 64%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+/* Gentle hover elevation on brand tiles inside the floating brands panel */
+.spatial-brand-tile {
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 220ms ease;
+}
+
+.spatial-brand-tile:hover {
+  transform: translate3d(0, -3px, 0) scale(1.04);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .halo-orbit-ring {
     animation: none !important;
+  }
+  .parallax-layer,
+  .spatial-card,
+  .floating-control,
+  .spatial-brand-tile {
+    transform: none !important;
+    transition: none !important;
+  }
+  .spatial-card-sheen {
+    display: none;
   }
   html {
     scroll-behavior: auto;

@@ -6,8 +6,10 @@ import type {
   TestimonialsConfig,
 } from '../../types/portfolio.ts';
 import { getSafeHref } from '../../utils/themeStyle.ts';
+import { smoothScrollToY } from '../../utils/smoothParallax.ts';
 import { KineticText } from './KineticText.tsx';
 import { SectionShell } from './SectionShell.tsx';
+import { ParallaxLayer, SpatialCard } from './SpatialMotion.tsx';
 
 interface BrandsAndContactSectionProps {
   brands: BrandsConfig;
@@ -31,7 +33,7 @@ function BrandLogoTile({
 
   if (logoUrl && !failed) {
     return (
-      <div className="flex items-center justify-center h-16 px-3">
+      <div className="spatial-brand-tile flex items-center justify-center h-16 px-3">
         <img
           src={getSafeHref(logoUrl)}
           alt={name}
@@ -44,7 +46,7 @@ function BrandLogoTile({
   }
 
   return (
-    <div className="flex items-center justify-center h-16 px-3">
+    <div className="spatial-brand-tile flex items-center justify-center h-16 px-3">
       <span
         className="font-wordmark text-sm sm:text-base lg:text-lg font-bold uppercase tracking-[0.1em] select-none opacity-90 hover:opacity-100 transition-opacity text-center break-words"
         style={{ color: accentColor || 'var(--text-primary)' }}
@@ -98,12 +100,7 @@ export function BrandsAndContactSection({
   onOpenAdmin,
 }: BrandsAndContactSectionProps) {
   const scrollToTop = () => {
-    const heroEl = document.getElementById('hero-start');
-    if (heroEl) {
-      heroEl.scrollIntoView({ behavior: 'smooth' });
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+    smoothScrollToY(0);
   };
 
   return (
@@ -115,42 +112,48 @@ export function BrandsAndContactSection({
         className="py-20 sm:py-28 lg:py-32 px-5 sm:px-10 lg:px-16 scroll-mt-16"
       >
         <div className="w-full max-w-[1240px] mx-auto">
-          <p
-            className="font-mono-kicker text-xs uppercase mb-5"
-            style={{ color: 'var(--accent)' }}
-          >
-            {brands.kicker}
-          </p>
+          <ParallaxLayer speed={-0.1} maxShift={18} desktopOnly>
+            <p
+              className="font-mono-kicker text-xs uppercase mb-5"
+              style={{ color: 'var(--accent)' }}
+            >
+              {brands.kicker}
+            </p>
 
-          <div className="mb-12 sm:mb-14">
-            <KineticText
-              as="h2"
-              lines={[brands.headingLine1, brands.headingLine2]}
-              styleConfig={brands.headingStyle}
-              baseColor="var(--text-primary)"
-              baseFontSize="clamp(2.5rem, 5.2vw, 4.9rem)"
-              align="left"
-              className="uppercase"
-              imageMaxHeightClass="max-h-24 sm:max-h-32"
-            />
-          </div>
-
-          <div
-            className="portfolio-surface border rounded-sm p-5 sm:p-10"
-            style={{ borderColor: 'var(--border)' }}
-          >
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-y-6 sm:gap-y-8 gap-x-4 sm:gap-x-6 items-center">
-              {brands.items.map((brand) => (
-                <BrandLogoTile
-                  key={brand.id}
-                  name={brand.name}
-                  logoUrl={brand.logoUrl}
-                  displayText={brand.displayText}
-                  accentColor={brand.accentColor}
-                />
-              ))}
+            <div className="mb-12 sm:mb-14">
+              <KineticText
+                as="h2"
+                lines={[brands.headingLine1, brands.headingLine2]}
+                styleConfig={brands.headingStyle}
+                baseColor="var(--text-primary)"
+                baseFontSize="clamp(2.5rem, 5.2vw, 4.9rem)"
+                align="left"
+                className="uppercase"
+                imageMaxHeightClass="max-h-24 sm:max-h-32"
+              />
             </div>
-          </div>
+          </ParallaxLayer>
+
+          <ParallaxLayer speed={0.14} maxShift={24} desktopOnly>
+            <SpatialCard
+              tiltMax={2.2}
+              liftPx={6}
+              className="portfolio-surface border rounded-md p-5 sm:p-10"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-y-6 sm:gap-y-8 gap-x-4 sm:gap-x-6 items-center">
+                {brands.items.map((brand) => (
+                  <BrandLogoTile
+                    key={brand.id}
+                    name={brand.name}
+                    logoUrl={brand.logoUrl}
+                    displayText={brand.displayText}
+                    accentColor={brand.accentColor}
+                  />
+                ))}
+              </div>
+            </SpatialCard>
+          </ParallaxLayer>
         </div>
       </SectionShell>
 
@@ -161,58 +164,70 @@ export function BrandsAndContactSection({
         className="py-20 sm:py-28 lg:py-32 px-5 sm:px-10 lg:px-16 scroll-mt-16"
       >
         <div className="w-full max-w-[1240px] mx-auto">
-          <p
-            className="font-mono-kicker text-xs uppercase mb-5"
-            style={{ color: 'var(--accent)' }}
-          >
-            {testimonials.kicker}
-          </p>
+          <ParallaxLayer speed={-0.1} maxShift={18} desktopOnly>
+            <p
+              className="font-mono-kicker text-xs uppercase mb-5"
+              style={{ color: 'var(--accent)' }}
+            >
+              {testimonials.kicker}
+            </p>
 
-          <div className="mb-12 sm:mb-14">
-            <KineticText
-              as="h2"
-              lines={[testimonials.headingLine1, testimonials.headingLine2]}
-              styleConfig={testimonials.headingStyle}
-              baseColor="var(--text-primary)"
-              baseFontSize="clamp(2.75rem, 5.5vw, 5.1rem)"
-              align="left"
-              className="uppercase"
-              imageMaxHeightClass="max-h-24 sm:max-h-32"
-            />
-          </div>
+            <div className="mb-12 sm:mb-14">
+              <KineticText
+                as="h2"
+                lines={[testimonials.headingLine1, testimonials.headingLine2]}
+                styleConfig={testimonials.headingStyle}
+                baseColor="var(--text-primary)"
+                baseFontSize="clamp(2.75rem, 5.5vw, 5.1rem)"
+                align="left"
+                className="uppercase"
+                imageMaxHeightClass="max-h-24 sm:max-h-32"
+              />
+            </div>
+          </ParallaxLayer>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-            {testimonials.items.map((item) => (
-              <blockquote
+            {testimonials.items.map((item, idx) => (
+              <ParallaxLayer
                 key={item.id}
-                className="portfolio-surface border rounded-sm p-6 sm:p-8 flex flex-col justify-between gap-5"
-                style={{ borderColor: 'var(--border)' }}
+                speed={idx % 2 === 0 ? 0.08 : 0.2}
+                maxShift={24}
+                desktopOnly
+                className="h-full"
               >
-                <div className="flex items-center gap-3.5">
-                  <TestimonialAvatar name={item.name} avatarUrl={item.avatarUrl} />
-                  <div className="min-w-0">
-                    <p
-                      className="text-sm font-semibold truncate"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      {item.name}
-                    </p>
-                    <p
-                      className="text-xs mt-0.5 truncate"
-                      style={{ color: 'var(--text-secondary)' }}
-                    >
-                      {item.company}
-                    </p>
-                  </div>
-                </div>
-
-                <p
-                  className="text-sm sm:text-[15px] italic leading-[1.75]"
-                  style={{ color: 'var(--text-secondary)' }}
+                <SpatialCard
+                  as="blockquote"
+                  tiltMax={3.6}
+                  liftPx={7}
+                  className="portfolio-surface border rounded-md p-6 sm:p-8 flex flex-col justify-between gap-5"
+                  style={{ borderColor: 'var(--border)' }}
                 >
-                  “{item.quote}”
-                </p>
-              </blockquote>
+                  <div className="flex items-center gap-3.5">
+                    <TestimonialAvatar name={item.name} avatarUrl={item.avatarUrl} />
+                    <div className="min-w-0">
+                      <p
+                        className="text-sm font-semibold truncate"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {item.name}
+                      </p>
+                      <p
+                        className="text-xs mt-0.5 truncate"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {item.company}
+                      </p>
+                    </div>
+                  </div>
+
+                  <p
+                    className="text-sm sm:text-[15px] italic leading-[1.75]"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    “{item.quote}”
+                  </p>
+                </SpatialCard>
+              </ParallaxLayer>
             ))}
           </div>
         </div>
@@ -224,7 +239,7 @@ export function BrandsAndContactSection({
         background={contact.background}
         className="py-24 sm:py-32 lg:py-36 px-5 sm:px-10 lg:px-16 scroll-mt-16"
       >
-        <div className="w-full max-w-[680px] mx-auto text-center">
+        <ParallaxLayer speed={-0.12} maxShift={24} desktopOnly className="w-full max-w-[680px] mx-auto text-center">
           <p
             className="font-mono-kicker text-xs uppercase mb-5"
             style={{ color: 'var(--accent)' }}
@@ -272,7 +287,7 @@ export function BrandsAndContactSection({
               <span>{contact.vcfLabel}</span>
             </a>
           </div>
-        </div>
+        </ParallaxLayer>
       </SectionShell>
 
       {/* Minimal Footer with Admin Panel Access */}
@@ -302,7 +317,7 @@ export function BrandsAndContactSection({
         type="button"
         onClick={scrollToTop}
         aria-label="Back to top"
-        className="portfolio-btn fixed bottom-5 right-5 z-30 w-10 h-10 rounded-sm flex items-center justify-center shadow-lg cursor-pointer"
+        className="portfolio-btn floating-control fixed bottom-5 right-5 z-30 w-10 h-10 rounded-sm flex items-center justify-center cursor-pointer"
       >
         <ChevronUp className="w-5 h-5" />
       </button>

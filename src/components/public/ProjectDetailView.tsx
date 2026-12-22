@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { MediaAssetItem, WorkProject } from '../../types/portfolio.ts';
 import { getSafeHref } from '../../utils/themeStyle.ts';
+import { ParallaxLayer, SpatialCard } from './SpatialMotion.tsx';
 
 interface ProjectDetailViewProps {
   project: WorkProject;
@@ -71,7 +72,7 @@ function EmbeddedPdfViewer({
   return (
     <figure className="w-full">
       <div
-        className="w-full rounded-xl border overflow-hidden flex flex-col"
+        className="floating-surface w-full rounded-xl border overflow-hidden flex flex-col"
         style={{
           borderColor: 'var(--border)',
           backgroundColor: 'var(--surface)',
@@ -225,7 +226,7 @@ function MediaFrame({
     return (
       <figure className="w-full">
         <div
-          className={`w-full ${aspectClass} rounded-xl border overflow-hidden bg-black`}
+          className={`floating-surface w-full ${aspectClass} rounded-xl border overflow-hidden bg-black`}
           style={{ borderColor: 'var(--border)' }}
         >
           <video
@@ -248,7 +249,9 @@ function MediaFrame({
 
   return (
     <figure className="w-full group">
-      <div
+      <SpatialCard
+        tiltMax={3.4}
+        liftPx={6}
         role="button"
         tabIndex={0}
         onClick={() => onOpenLightbox(item)}
@@ -258,7 +261,7 @@ function MediaFrame({
             onOpenLightbox(item);
           }
         }}
-        className={`relative w-full ${aspectClass} rounded-xl border overflow-hidden cursor-pointer bg-black`}
+        className={`relative w-full ${aspectClass} rounded-xl border cursor-pointer bg-black`}
         style={{ borderColor: 'var(--border)' }}
       >
         <img
@@ -266,12 +269,12 @@ function MediaFrame({
           alt={item.caption || 'Project visual'}
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
-          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.02]"
+          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
         />
-        <div className="absolute top-3 right-3 p-2 rounded-md bg-black/65 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+        <div className="absolute top-3 right-3 z-10 p-2 rounded-md bg-black/65 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150">
           <Maximize2 className="w-4 h-4" />
         </div>
-      </div>
+      </SpatialCard>
       {item.caption && (
         <figcaption className="mt-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
           {item.caption}
@@ -355,37 +358,42 @@ export function ProjectDetailView({
         )}
 
         {/* Project Headline & Intro */}
-        <header className="mb-14">
-          <p
-            className="font-mono-kicker text-xs uppercase mb-4"
-            style={{ color: 'var(--accent)' }}
-          >
-            {project.category}
-          </p>
-          <h1
-            className="font-display-condensed uppercase mb-5"
-            style={{
-              color: 'var(--text-primary)',
-              fontSize: 'clamp(2.5rem, 5.5vw, 4.75rem)',
-            }}
-          >
-            {project.detailHeadline || project.title}
-          </h1>
-          <p
-            className="text-base sm:text-lg leading-relaxed max-w-[780px]"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            {project.detailIntro || project.shortDescription}
-          </p>
-        </header>
+        <ParallaxLayer speed={-0.09} maxShift={18} desktopOnly>
+          <header className="mb-14">
+            <p
+              className="font-mono-kicker text-xs uppercase mb-4"
+              style={{ color: 'var(--accent)' }}
+            >
+              {project.category}
+            </p>
+            <h1
+              className="font-display-condensed uppercase mb-5"
+              style={{
+                color: 'var(--text-primary)',
+                fontSize: 'clamp(2.5rem, 5.5vw, 4.75rem)',
+              }}
+            >
+              {project.detailHeadline || project.title}
+            </h1>
+            <p
+              className="text-base sm:text-lg leading-relaxed max-w-[780px]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {project.detailIntro || project.shortDescription}
+            </p>
+          </header>
+        </ParallaxLayer>
 
         {/* Modular Editable Project Content Blocks */}
         <div className="space-y-16">
           {project.blocks.map((block) => {
             if (block.type === 'narrative_text') {
               return (
-                <section
+                <SpatialCard
                   key={block.id}
+                  as="section"
+                  tiltMax={2.2}
+                  liftPx={5}
                   className="portfolio-surface border rounded-xl p-7 sm:p-10"
                   style={{ borderColor: 'var(--border)' }}
                 >
@@ -405,7 +413,7 @@ export function ProjectDetailView({
                       {block.body}
                     </p>
                   )}
-                </section>
+                </SpatialCard>
               );
             }
 
@@ -603,7 +611,7 @@ export function ProjectDetailView({
           onClick={() => setLightboxItem(null)}
         >
           <div
-            className="w-full max-w-6xl h-[90vh] rounded-xl border overflow-hidden flex flex-col"
+            className="floating-surface w-full max-w-6xl h-[90vh] rounded-xl border overflow-hidden flex flex-col"
             style={{
               backgroundColor: 'var(--surface)',
               borderColor: 'var(--border)',

@@ -3,6 +3,7 @@ import type { AboutConfig } from '../../types/portfolio.ts';
 import { getSafeHref } from '../../utils/themeStyle.ts';
 import { KineticText } from './KineticText.tsx';
 import { SectionShell } from './SectionShell.tsx';
+import { ParallaxLayer, SpatialCard } from './SpatialMotion.tsx';
 
 interface AboutSectionProps {
   about: AboutConfig;
@@ -26,10 +27,12 @@ export function AboutSection({ about }: AboutSectionProps) {
         </p>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch gap-8 sm:gap-10 lg:gap-14">
-          {/* Left: Hairline-bordered studio monochrome portrait */}
-          <div className="lg:col-span-6">
-            <div
-              className="w-full aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[440px] rounded-md overflow-hidden border flex items-center justify-center"
+          {/* Left: Floating hairline-bordered studio monochrome portrait with parallax + 3D tilt */}
+          <ParallaxLayer speed={0.2} maxShift={34} desktopOnly className="lg:col-span-6">
+            <SpatialCard
+              tiltMax={3.6}
+              liftPx={7}
+              className="group w-full aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[440px] rounded-lg border flex items-center justify-center"
               style={{
                 borderColor: 'var(--border)',
                 backgroundColor: '#050507',
@@ -41,7 +44,7 @@ export function AboutSection({ about }: AboutSectionProps) {
                   alt={about.portraitAlt}
                   referrerPolicy="no-referrer"
                   onError={() => setImgError(true)}
-                  className="w-full h-full object-cover object-top grayscale contrast-110"
+                  className="w-full h-full object-cover object-top grayscale contrast-110 transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                 />
               ) : (
                 <div className="p-10 text-center">
@@ -56,11 +59,16 @@ export function AboutSection({ about }: AboutSectionProps) {
                   </p>
                 </div>
               )}
-            </div>
-          </div>
+            </SpatialCard>
+          </ParallaxLayer>
 
-          {/* Right: WHO I AM. + editorial bio paragraphs */}
-          <div className="lg:col-span-6 flex flex-col justify-center min-w-0">
+          {/* Right: WHO I AM. + editorial bio paragraphs gliding on a softer parallax plane */}
+          <ParallaxLayer
+            speed={-0.1}
+            maxShift={20}
+            desktopOnly
+            className="lg:col-span-6 flex flex-col justify-center min-w-0"
+          >
             <div className="mb-7 sm:mb-8">
               <KineticText
                 as="h2"
@@ -87,7 +95,7 @@ export function AboutSection({ about }: AboutSectionProps) {
                 />
               ))}
             </div>
-          </div>
+          </ParallaxLayer>
         </div>
       </div>
     </SectionShell>

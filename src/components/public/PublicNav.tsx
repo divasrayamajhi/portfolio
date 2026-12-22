@@ -25,17 +25,20 @@ export function PublicNav({
   onBackHome,
 }: PublicNavProps) {
   const [visible, setVisible] = useState(alwaysVisible);
+  const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 18);
+      if (!alwaysVisible) {
+        const threshold = Math.max(200, window.innerHeight * 0.52);
+        setVisible(window.scrollY >= threshold);
+      }
+    };
     if (alwaysVisible) {
       setVisible(true);
-      return;
     }
-    const handleScroll = () => {
-      const threshold = Math.max(200, window.innerHeight * 0.52);
-      setVisible(window.scrollY >= threshold);
-    };
     window.addEventListener('scroll', handleScroll, { passive: true });
     handleScroll();
     return () => window.removeEventListener('scroll', handleScroll);
@@ -54,9 +57,14 @@ export function PublicNav({
           : '-translate-y-full opacity-0 pointer-events-none'
       }`}
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--bg) 90%, transparent)',
-        backdropFilter: 'blur(12px)',
+        backgroundColor: scrolled
+          ? 'color-mix(in srgb, var(--bg) 86%, transparent)'
+          : 'color-mix(in srgb, var(--bg) 90%, transparent)',
+        backdropFilter: 'blur(14px)',
         borderBottom: '1px solid var(--border)',
+        boxShadow: scrolled
+          ? '0 10px 36px -14px rgba(0, 0, 0, 0.78), 0 1px 0 rgba(255, 255, 255, 0.05) inset'
+          : 'none',
       }}
     >
       <div className="max-w-[1280px] mx-auto px-5 sm:px-10 h-16 flex items-center justify-between gap-4 sm:gap-8">
