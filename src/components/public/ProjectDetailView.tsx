@@ -2,11 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  Download,
-  ExternalLink,
   FileText,
   Maximize2,
-  Minimize2,
   X,
 } from 'lucide-react';
 import type { MediaAssetItem, WorkProject } from '../../types/portfolio.ts';
@@ -26,14 +23,7 @@ function isPdfItem(item: MediaAssetItem): boolean {
   return (item.url || '').split(/[?#]/)[0].toLowerCase().endsWith('.pdf');
 }
 
-function EmbeddedPdfViewer({
-  item,
-  onExpand,
-}: {
-  item: MediaAssetItem;
-  onExpand: (item: MediaAssetItem) => void;
-}) {
-  const [tallMode, setTallMode] = useState(false);
+function EmbeddedPdfViewer({ item }: { item: MediaAssetItem }) {
   const safeUrl = getSafeHref(item.url);
 
   if (!item.url || safeUrl === '#') {
@@ -79,9 +69,9 @@ function EmbeddedPdfViewer({
           backgroundColor: 'var(--surface)',
         }}
       >
-        {/* Inbuilt PDF Viewer Toolbar */}
+        {/* Inbuilt PDF Viewer Header */}
         <div
-          className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3"
+          className="px-4 py-3 border-b flex items-center gap-3"
           style={{
             borderColor: 'var(--border)',
             backgroundColor: 'color-mix(in srgb, var(--surface) 88%, var(--bg))',
@@ -109,69 +99,10 @@ function EmbeddedPdfViewer({
               </p>
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setTallMode((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border text-[11px] font-medium hover:opacity-85 transition-opacity cursor-pointer"
-              style={{
-                borderColor: 'var(--border)',
-                color: 'var(--text-primary)',
-                backgroundColor: 'var(--bg)',
-              }}
-            >
-              {tallMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{tallMode ? 'Compact' : 'Taller'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onExpand({ ...item, kind: 'pdf' })}
-              aria-label="Open PDF in fullscreen viewer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border text-[11px] font-medium hover:opacity-85 transition-opacity cursor-pointer"
-              style={{
-                borderColor: 'var(--border)',
-                color: 'var(--text-primary)',
-                backgroundColor: 'var(--bg)',
-              }}
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span>Fullscreen</span>
-            </button>
-
-            <a
-              href={safeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border text-[11px] font-medium hover:opacity-85 transition-opacity"
-              style={{
-                borderColor: 'var(--border)',
-                color: 'var(--text-primary)',
-                backgroundColor: 'var(--bg)',
-              }}
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">New Tab</span>
-            </a>
-
-            <a
-              href={safeUrl}
-              download
-              className="portfolio-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-[11px] font-semibold uppercase tracking-wider"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download</span>
-            </a>
-          </div>
         </div>
 
         {/* Embedded Interactive PDF Viewport */}
-        <div
-          className={`w-full bg-[#1a1a22] transition-all duration-300 ${
-            tallMode ? 'h-[85vh] min-h-[620px]' : 'h-[65vh] sm:h-[74vh] min-h-[460px]'
-          }`}
-        >
+        <div className="w-full bg-[#1a1a22] h-[65vh] sm:h-[74vh] min-h-[460px]">
           <iframe
             src={embedSrc}
             title={displayTitle}
@@ -201,7 +132,7 @@ function MediaFrame({
   const safeUrl = getSafeHref(item.url);
 
   if (isPdfItem(item)) {
-    return <EmbeddedPdfViewer item={item} onExpand={onOpenLightbox} />;
+    return <EmbeddedPdfViewer item={item} />;
   }
 
   if (!item.url || failed) {
@@ -500,7 +431,6 @@ export function ProjectDetailView({
                       <EmbeddedPdfViewer
                         key={item.id}
                         item={item}
-                        onExpand={setLightboxItem}
                       />
                     ))}
                   </div>
@@ -597,83 +527,6 @@ export function ProjectDetailView({
               {lightboxItem.caption}
             </p>
           )}
-        </div>
-      )}
-
-      {/* Fullscreen Inbuilt PDF Reader Modal */}
-      {lightboxItem && isPdfItem(lightboxItem) && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Fullscreen PDF viewer"
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
-          onClick={() => setLightboxItem(null)}
-        >
-          <div
-            className="floating-surface w-full max-w-6xl h-[90vh] rounded-xl border overflow-hidden flex flex-col"
-            style={{
-              backgroundColor: 'var(--surface)',
-              borderColor: 'var(--border)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div
-              className="px-4 sm:px-6 py-3.5 border-b flex flex-wrap items-center justify-between gap-3"
-              style={{ borderColor: 'var(--border)' }}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <FileText className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-                <p
-                  className="text-sm font-semibold truncate"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  {lightboxItem.caption || 'PDF Document'}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <a
-                  href={getSafeHref(lightboxItem.url)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border text-xs font-medium hover:opacity-85"
-                  style={{
-                    borderColor: 'var(--border)',
-                    color: 'var(--text-primary)',
-                    backgroundColor: 'var(--bg)',
-                  }}
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open in New Tab</span>
-                </a>
-                <a
-                  href={getSafeHref(lightboxItem.url)}
-                  download
-                  className="portfolio-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-xs font-semibold uppercase tracking-wider"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setLightboxItem(null)}
-                  aria-label="Close PDF viewer"
-                  className="p-2 rounded-sm border hover:opacity-80 cursor-pointer"
-                  style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-            <iframe
-              src={
-                getSafeHref(lightboxItem.url).includes('#')
-                  ? getSafeHref(lightboxItem.url)
-                  : `${getSafeHref(lightboxItem.url)}#toolbar=1&navpanes=0&view=FitH`
-              }
-              title={lightboxItem.caption || 'Fullscreen PDF document'}
-              className="w-full flex-1 border-0 bg-white"
-            />
-          </div>
         </div>
       )}
     </main>
