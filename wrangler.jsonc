@@ -1,4 +1,10 @@
 {
+"r2_buckets": [
+  {
+    "binding": "PORTFOLIO_R2",
+    "bucket_name": "portfolio-media"
+  }
+]
   // Cloudflare Pages configuration for divasrayamajhi/portfolio
   // Pages Functions in /functions/ are automatically discovered alongside ./dist.
   "name": "portfolio",
