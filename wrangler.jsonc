@@ -1,28 +1,23 @@
+
 {
-"r2_buckets": [
-  {
-    "binding": "PORTFOLIO_R2",
-    "bucket_name": "portfolio-media"
-  }
-]
-  // Cloudflare Pages configuration for divasrayamajhi/portfolio
-  // Pages Functions in /functions/ are automatically discovered alongside ./dist.
+  // Cloudflare Pages configuration
   "name": "portfolio",
   "compatibility_date": "2025-10-01",
   "pages_build_output_dir": "./dist",
 
-  // Bind your Cloudflare KV namespace for persistent portfolio JSON, auth state, and uploaded media.
-  // Replace the placeholder below with your actual KV Namespace ID from Cloudflare Dashboard
-  // (Storage & Databases -> Workers KV -> Copy Namespace ID).
-  // Optionally add "preview_id" if you use a separate KV namespace for preview branches.
+  // Existing KV storage
   "kv_namespaces": [
     {
       "binding": "PORTFOLIO_KV",
       "id": "3409490281d8433a9cb8408772c7f3a1"
     }
-  ]
+  ],
 
-  // Do NOT store secrets in this file.
-  // Configure ADMIN_USERNAME, ADMIN_PASSWORD, and SESSION_SECRET in:
-  // Cloudflare Pages -> Settings -> Variables and Secrets (Production & Preview).
+  // New R2 media storage
+  "r2_buckets": [
+    {
+      "binding": "PORTFOLIO_R2",
+      "bucket_name": "portfolio-media"
+    }
+  ]
 }
