@@ -219,7 +219,8 @@ export function AdminAuthGate({
                     </li>
                     <li>
                       In <strong>Settings → Bindings</strong>, bind a KV namespace named{' '}
-                      <code className="text-violet-300 font-mono">PORTFOLIO_KV</code>.
+                      <code className="text-violet-300 font-mono">PORTFOLIO_KV</code> and an R2 bucket named{' '}
+                      <code className="text-violet-300 font-mono">PORTFOLIO_R2</code>.
                     </li>
                     <li>Redeploy your project and sign in below.</li>
                   </ol>
@@ -233,8 +234,9 @@ export function AdminAuthGate({
 
               {platform === 'cloudflare' && envManaged && !storageConfigured && (
                 <div className="p-3 rounded-md bg-amber-950/30 border border-amber-500/30 text-[11px] text-amber-200 leading-relaxed">
-                  Sign-in is active via environment secrets. Bind a KV namespace named{' '}
-                  <code className="font-mono text-amber-100">PORTFOLIO_KV</code> in Cloudflare Pages to persist CMS edits and uploads.
+                  Sign-in is active via environment secrets. Bind{' '}
+                  <code className="font-mono text-amber-100">PORTFOLIO_KV</code> (CMS data) and{' '}
+                  <code className="font-mono text-amber-100">PORTFOLIO_R2</code> (media uploads) in Cloudflare Pages.
                 </div>
               )}
 

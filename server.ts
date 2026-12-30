@@ -116,17 +116,35 @@ const ALLOWED_MIME_TO_EXT: Record<string, string> = {
   'text/json': '.json',
 };
 
+const ALLOWED_EXT_FALLBACK: Record<string, string> = {
+  '.jpg': '.jpg',
+  '.jpeg': '.jpg',
+  '.png': '.png',
+  '.webp': '.webp',
+  '.gif': '.gif',
+  '.ico': '.ico',
+  '.mp4': '.mp4',
+  '.webm': '.webm',
+  '.pdf': '.pdf',
+  '.json': '.json',
+};
+
 function resolveUploadExt(mimetype: string, originalname: string): string | null {
   const baseMime = (mimetype || '').split(';')[0].trim().toLowerCase();
   if (ALLOWED_MIME_TO_EXT[baseMime]) {
     return ALLOWED_MIME_TO_EXT[baseMime];
   }
-  const lowerName = (originalname || '').toLowerCase();
-  if (lowerName.endsWith('.json')) {
-    return '.json';
-  }
-  if (lowerName.endsWith('.ico')) {
-    return '.ico';
+  const lowerName = (originalname || '').trim().toLowerCase();
+  const ext = path.extname(lowerName);
+  if (
+    ext &&
+    ALLOWED_EXT_FALLBACK[ext] &&
+    (!baseMime ||
+      baseMime === 'application/octet-stream' ||
+      ext === '.json' ||
+      ext === '.ico')
+  ) {
+    return ALLOWED_EXT_FALLBACK[ext];
   }
   return null;
 }
@@ -146,7 +164,7 @@ const storage = multer.diskStorage({
 const upload = multer({
   storage,
   limits: {
-    fileSize: 50 * 1024 * 1024, // 50MB max (supports HD showcase videos)
+    fileSize: 250 * 1024 * 1024, // 250MB max (matches R2 media upload cap)
     files: 1,
   },
   fileFilter: (_req, file, cb) => {
@@ -155,7 +173,7 @@ const upload = multer({
     } else {
       cb(
         new Error(
-          'Unsupported file type. Allowed formats: JPG, PNG, WebP, GIF, MP4, WebM, PDF, JSON.'
+          'Unsupported file type. Allowed formats: JPG, PNG, WebP, GIF, ICO, MP4, WebM, PDF, JSON.'
         )
       );
     }
@@ -231,6 +249,8 @@ app.get('/api/admin/auth/status', authLimiter, (req, res) => {
     needsSetup: !envCreds && !stored,
     envManaged: Boolean(envCreds),
     storageConfigured: true,
+    mediaStorageConfigured: true,
+    supportsMultipartUpload: false,
     platform: 'node',
     authenticated: Boolean(session),
     username: session?.username || null,
@@ -472,17 +492,47 @@ app.post(
 
       res.status(201).json({
         filename: req.file.filename,
+        originalFilename: req.file.originalname,
+        contentType: req.file.mimetype || 'application/octet-stream',
         url: `/uploads/${req.file.filename}`,
         size: req.file.size,
         kind,
         createdAt: new Date().toISOString(),
+        storage: 'local',
       });
     });
   }
 );
 
-app.get('/api/admin/media', adminApiLimiter, requireAdminAuth, (_req, res) => {
-  res.json({ files: listUploadedMedia() });
+app.post(
+  '/api/admin/upload/multipart/init',
+  adminApiLimiter,
+  requireAdminAuth,
+  (_req, res) => {
+    res.status(501).json({
+      error:
+        'Multipart upload is used for Cloudflare R2 in production; local server accepts single-request uploads directly.',
+    });
+  }
+);
+
+app.get('/api/admin/media', adminApiLimiter, requireAdminAuth, (req, res) => {
+  const all = listUploadedMedia();
+  const rawLimit = Number(req.query.limit || '50');
+  const limit = Number.isFinite(rawLimit)
+    ? Math.min(Math.max(Math.floor(rawLimit), 1), 100)
+    : 50;
+  const rawOffset = Number(req.query.cursor || '0');
+  const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+  const slice = all.slice(offset, offset + limit);
+  const hasMore = offset + limit < all.length;
+
+  res.json({
+    files: slice,
+    hasMore,
+    nextCursor: hasMore ? String(offset + limit) : null,
+    storage: 'local',
+  });
 });
 
 app.delete('/api/admin/media/:filename', adminApiLimiter, requireAdminAuth, (req, res) => {

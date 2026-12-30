@@ -9,11 +9,13 @@ import {
   clearEdgeLoginFailures,
   createEdgeChallenge,
   createEdgeSessionToken,
+  createR2UploadSessionToken,
   extractBearerToken,
   getClientIp,
   getEdgeSecurityEvents,
   getEnvAdminCredentials,
   hashPasswordPbkdf2,
+  inferMediaKind,
   isSafeFilename,
   jsonResponse,
   listEdgeUploadedMedia,
@@ -21,15 +23,20 @@ import {
   readEdgeSecuritySettings,
   readStoredEdgeAdminAuth,
   recordEdgeLoginFailure,
+  resolveServedContentType,
   revokeEdgeSessionToken,
+  sanitizeOriginalFilename,
   timingSafeStringEqual,
+  toR2MediaKey,
   verifyEdgeChallenge,
   verifyEdgeSessionToken,
   verifyPasswordPbkdf2,
+  verifyR2UploadSessionToken,
   writeEdgeSecuritySettings,
   writeStoredEdgeAdminAuth,
   type CfEnv,
   type CfPagesContext,
+  type R2UploadedPart,
 } from '../_lib/cfSecurity.ts';
 
 const ALLOWED_MIME_TO_EXT: Record<string, string> = {
@@ -46,22 +53,61 @@ const ALLOWED_MIME_TO_EXT: Record<string, string> = {
   'text/json': '.json',
 };
 
-function resolveEdgeUploadExt(file: File): string | null {
-  const baseMime = (file.type || '').split(';')[0].trim().toLowerCase();
+const ALLOWED_EXT_FALLBACK: Record<string, string> = {
+  '.jpg': '.jpg',
+  '.jpeg': '.jpg',
+  '.png': '.png',
+  '.webp': '.webp',
+  '.gif': '.gif',
+  '.ico': '.ico',
+  '.mp4': '.mp4',
+  '.webm': '.webm',
+  '.pdf': '.pdf',
+  '.json': '.json',
+};
+
+const ALLOWED_TYPES_MESSAGE =
+  'Unsupported file type. Allowed formats: JPG, PNG, WebP, GIF, ICO, MP4, WebM, PDF, JSON.';
+
+// Upload limits aligned with Cloudflare Pages Functions (100MB request cap / 128MB memory) and R2 multipart uploads
+const MAX_SINGLE_UPLOAD_BYTES = 50 * 1024 * 1024; // 50MB direct single-request upload to R2
+const MAX_MULTIPART_UPLOAD_BYTES = 250 * 1024 * 1024; // 250MB via authenticated R2 multipart upload
+const MAX_MULTIPART_PART_BYTES = 16 * 1024 * 1024; // 16MB per multipart chunk
+const DEFAULT_MULTIPART_PART_BYTES = 8 * 1024 * 1024; // 8MB recommended chunk size (>= R2 5MB min part size)
+const MAX_JSON_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB cap for validated Lottie JSON files
+
+function resolveEdgeUploadExt(mimeType: string, originalName: string): string | null {
+  const baseMime = (mimeType || '').split(';')[0].trim().toLowerCase();
   if (ALLOWED_MIME_TO_EXT[baseMime]) {
     return ALLOWED_MIME_TO_EXT[baseMime];
   }
-  const lowerName = (file.name || '').toLowerCase();
-  if (lowerName.endsWith('.json')) {
-    return '.json';
-  }
-  if (lowerName.endsWith('.ico')) {
-    return '.ico';
+  const lowerName = (originalName || '').trim().toLowerCase();
+  const dotIdx = lowerName.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? lowerName.slice(dotIdx) : '';
+
+  // Allow safe extension fallback when browser reports generic or missing MIME types
+  if (
+    ext &&
+    ALLOWED_EXT_FALLBACK[ext] &&
+    (!baseMime ||
+      baseMime === 'application/octet-stream' ||
+      ext === '.json' ||
+      ext === '.ico')
+  ) {
+    return ALLOWED_EXT_FALLBACK[ext];
   }
   return null;
 }
 
-const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024; // 20MB (Cloudflare KV value cap is 25MB)
+function getMissingR2Response(): Response {
+  return jsonResponse(
+    {
+      error:
+        'Cloudflare R2 storage (PORTFOLIO_R2) is not bound yet. Bind your R2 bucket "portfolio-media" as PORTFOLIO_R2 in Cloudflare Pages → Settings → Bindings.',
+    },
+    503
+  );
+}
 
 async function readEdgePortfolio(env: CfEnv): Promise<PortfolioData> {
   if (!env.PORTFOLIO_KV) {
@@ -152,6 +198,10 @@ async function handleApiRequest(context: CfPagesContext): Promise<Response> {
       needsSetup: !envCreds && !stored,
       envManaged: Boolean(envCreds),
       storageConfigured: Boolean(env.PORTFOLIO_KV),
+      mediaStorageConfigured: Boolean(env.PORTFOLIO_R2),
+      supportsMultipartUpload: Boolean(env.PORTFOLIO_R2),
+      maxSingleUploadBytes: MAX_SINGLE_UPLOAD_BYTES,
+      maxUploadBytes: MAX_MULTIPART_UPLOAD_BYTES,
       platform: 'cloudflare',
       authenticated: Boolean(session),
       username: session?.username || null,
@@ -430,18 +480,14 @@ async function handleApiRequest(context: CfPagesContext): Promise<Response> {
     return jsonResponse(clean);
   }
 
+  // ---------- R2 MEDIA UPLOAD, MULTIPART, LISTING & DELETION ----------
+
   if (method === 'POST' && pathname === '/api/admin/upload') {
     const auth = await requireEdgeAuth(context);
     if (auth instanceof Response) return auth;
 
-    if (!env.PORTFOLIO_KV) {
-      return jsonResponse(
-        {
-          error:
-            'Bind a Cloudflare KV namespace named PORTFOLIO_KV in Cloudflare Pages → Settings → Bindings to upload media.',
-        },
-        503
-      );
+    if (!env.PORTFOLIO_R2) {
+      return getMissingR2Response();
     }
 
     try {
@@ -452,31 +498,37 @@ async function handleApiRequest(context: CfPagesContext): Promise<Response> {
       }
 
       const file = fileEntry as File;
-      const ext = resolveEdgeUploadExt(file);
+      const ext = resolveEdgeUploadExt(file.type, file.name);
       if (!ext) {
+        return jsonResponse({ error: ALLOWED_TYPES_MESSAGE }, 400);
+      }
+
+      if (file.size <= 0) {
+        return jsonResponse({ error: 'Uploaded file is empty.' }, 400);
+      }
+
+      if (ext === '.json' && file.size > MAX_JSON_UPLOAD_BYTES) {
         return jsonResponse(
-          {
-            error:
-              'Unsupported file type. Allowed formats: JPG, PNG, WebP, GIF, MP4, WebM, PDF, JSON.',
-          },
-          400
+          { error: 'JSON animation files cannot exceed 10MB.' },
+          413
         );
       }
 
-      if (file.size > MAX_KV_UPLOAD_BYTES) {
+      if (file.size > MAX_SINGLE_UPLOAD_BYTES) {
         return jsonResponse(
-          { error: 'File exceeds the 20MB Cloudflare KV upload limit.' },
-          400
+          {
+            error:
+              'File exceeds the 50MB single-request upload limit. Use chunked multipart upload (up to 250MB).',
+          },
+          413
         );
       }
 
       const filename = `${Date.now()}-${crypto.randomUUID()}${ext}`;
-      const kind =
-        ext === '.mp4' || ext === '.webm'
-          ? 'video'
-          : ext === '.pdf' || ext === '.json'
-            ? 'document'
-            : 'image';
+      const objectKey = toR2MediaKey(filename);
+      const originalFilename = sanitizeOriginalFilename(file.name || filename);
+      const storedContentType = resolveServedContentType(filename, file.type);
+      const kind = inferMediaKind(filename, storedContentType);
       const createdAt = new Date().toISOString();
       const buffer = await file.arrayBuffer();
 
@@ -495,27 +547,31 @@ async function handleApiRequest(context: CfPagesContext): Promise<Response> {
         }
       }
 
-      const storedContentType =
-        ext === '.json'
-          ? 'application/json; charset=utf-8'
-          : file.type || 'application/octet-stream';
-
-      await env.PORTFOLIO_KV.put(`media:blob:${filename}`, buffer, {
-        metadata: {
+      await env.PORTFOLIO_R2.put(objectKey, buffer, {
+        httpMetadata: {
           contentType: storedContentType,
-          size: file.size,
+          cacheControl: 'public, max-age=31536000, immutable',
+        },
+        customMetadata: {
+          filename,
+          originalFilename,
           kind,
           createdAt,
+          size: String(file.size),
         },
       });
 
       return jsonResponse(
         {
           filename,
+          originalFilename,
+          objectKey,
+          contentType: storedContentType,
           url: `/uploads/${filename}`,
           size: file.size,
           kind,
           createdAt,
+          storage: 'r2',
         },
         201
       );
@@ -524,12 +580,265 @@ async function handleApiRequest(context: CfPagesContext): Promise<Response> {
     }
   }
 
+  // Step 1 of authenticated R2 multipart upload (supports large videos & documents up to 250MB)
+  if (method === 'POST' && pathname === '/api/admin/upload/multipart/init') {
+    const auth = await requireEdgeAuth(context);
+    if (auth instanceof Response) return auth;
+
+    if (!env.PORTFOLIO_R2) {
+      return getMissingR2Response();
+    }
+
+    const body = await parseJsonBody(request);
+    const rawName = typeof body.filename === 'string' ? body.filename : '';
+    const rawContentType = typeof body.contentType === 'string' ? body.contentType : '';
+    const totalSize = typeof body.size === 'number' ? body.size : NaN;
+
+    if (!Number.isFinite(totalSize) || totalSize <= 0) {
+      return jsonResponse({ error: 'Invalid file size for upload.' }, 400);
+    }
+    if (totalSize > MAX_MULTIPART_UPLOAD_BYTES) {
+      return jsonResponse(
+        { error: 'File exceeds the 250MB maximum media upload limit.' },
+        413
+      );
+    }
+
+    const ext = resolveEdgeUploadExt(rawContentType, rawName);
+    if (!ext) {
+      return jsonResponse({ error: ALLOWED_TYPES_MESSAGE }, 400);
+    }
+    if (ext === '.json') {
+      return jsonResponse(
+        {
+          error:
+            'JSON files must be uploaded through the standard upload endpoint (max 10MB) for validation.',
+        },
+        400
+      );
+    }
+
+    const filename = `${Date.now()}-${crypto.randomUUID()}${ext}`;
+    const objectKey = toR2MediaKey(filename);
+    const originalFilename = sanitizeOriginalFilename(rawName || filename);
+    const storedContentType = resolveServedContentType(filename, rawContentType);
+    const kind = inferMediaKind(filename, storedContentType);
+    const createdAt = new Date().toISOString();
+
+    try {
+      const multipart = await env.PORTFOLIO_R2.createMultipartUpload(objectKey, {
+        httpMetadata: {
+          contentType: storedContentType,
+          cacheControl: 'public, max-age=31536000, immutable',
+        },
+        customMetadata: {
+          filename,
+          originalFilename,
+          kind,
+          createdAt,
+          size: String(Math.floor(totalSize)),
+        },
+      });
+
+      const uploadToken = await createR2UploadSessionToken(env, {
+        uploadId: multipart.uploadId,
+        objectKey,
+        filename,
+        originalFilename,
+        contentType: storedContentType,
+        kind,
+        size: Math.floor(totalSize),
+        createdAt,
+        username: auth.username,
+      });
+
+      return jsonResponse(
+        {
+          uploadId: multipart.uploadId,
+          uploadToken,
+          filename,
+          originalFilename,
+          objectKey,
+          partSize: DEFAULT_MULTIPART_PART_BYTES,
+        },
+        201
+      );
+    } catch {
+      return jsonResponse({ error: 'Failed to initialize R2 multipart upload.' }, 500);
+    }
+  }
+
+  // Step 2 of authenticated R2 multipart upload: stream individual chunk into R2
+  if (method === 'PUT' && pathname === '/api/admin/upload/multipart/part') {
+    const auth = await requireEdgeAuth(context);
+    if (auth instanceof Response) return auth;
+
+    if (!env.PORTFOLIO_R2) {
+      return getMissingR2Response();
+    }
+
+    const reqUrl = new URL(request.url);
+    const partNumber = Number(reqUrl.searchParams.get('partNumber'));
+    const uploadToken =
+      request.headers.get('x-upload-token') ||
+      reqUrl.searchParams.get('uploadToken') ||
+      undefined;
+
+    if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10_000) {
+      return jsonResponse({ error: 'Invalid multipart part number.' }, 400);
+    }
+
+    const session = await verifyR2UploadSessionToken(env, uploadToken, auth.username);
+    if (!session) {
+      return jsonResponse(
+        { error: 'Invalid or expired upload session token.' },
+        403
+      );
+    }
+
+    try {
+      const chunk = await request.arrayBuffer();
+      if (chunk.byteLength <= 0) {
+        return jsonResponse({ error: 'Empty upload chunk.' }, 400);
+      }
+      if (chunk.byteLength > MAX_MULTIPART_PART_BYTES) {
+        return jsonResponse(
+          { error: 'Upload chunk exceeds the 16MB per-part limit.' },
+          413
+        );
+      }
+
+      const multipart = env.PORTFOLIO_R2.resumeMultipartUpload(
+        session.objectKey,
+        session.uploadId
+      );
+      const uploadedPart = await multipart.uploadPart(partNumber, chunk);
+      return jsonResponse({
+        partNumber: uploadedPart.partNumber,
+        etag: uploadedPart.etag,
+      });
+    } catch {
+      return jsonResponse({ error: 'Failed to upload file chunk to R2.' }, 500);
+    }
+  }
+
+  // Step 3 of authenticated R2 multipart upload: finalize R2 object
+  if (method === 'POST' && pathname === '/api/admin/upload/multipart/complete') {
+    const auth = await requireEdgeAuth(context);
+    if (auth instanceof Response) return auth;
+
+    if (!env.PORTFOLIO_R2) {
+      return getMissingR2Response();
+    }
+
+    const body = await parseJsonBody(request);
+    const uploadToken = typeof body.uploadToken === 'string' ? body.uploadToken : undefined;
+    const rawParts = Array.isArray(body.parts) ? body.parts : [];
+
+    const session = await verifyR2UploadSessionToken(env, uploadToken, auth.username);
+    if (!session) {
+      return jsonResponse(
+        { error: 'Invalid or expired upload session token.' },
+        403
+      );
+    }
+
+    const cleanParts: R2UploadedPart[] = [];
+    for (const item of rawParts) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        Number.isInteger((item as { partNumber?: unknown }).partNumber) &&
+        ((item as { partNumber: number }).partNumber >= 1) &&
+        typeof (item as { etag?: unknown }).etag === 'string' &&
+        (item as { etag: string }).etag.trim().length > 0
+      ) {
+        cleanParts.push({
+          partNumber: (item as { partNumber: number }).partNumber,
+          etag: (item as { etag: string }).etag.trim(),
+        });
+      }
+    }
+
+    if (cleanParts.length === 0) {
+      return jsonResponse({ error: 'No uploaded parts provided to complete.' }, 400);
+    }
+    cleanParts.sort((a, b) => a.partNumber - b.partNumber);
+
+    try {
+      const multipart = env.PORTFOLIO_R2.resumeMultipartUpload(
+        session.objectKey,
+        session.uploadId
+      );
+      const completed = await multipart.complete(cleanParts);
+
+      return jsonResponse(
+        {
+          filename: session.filename,
+          originalFilename: session.originalFilename,
+          objectKey: session.objectKey,
+          contentType: session.contentType,
+          url: `/uploads/${session.filename}`,
+          size: typeof completed?.size === 'number' ? completed.size : session.size,
+          kind: session.kind,
+          createdAt: session.createdAt,
+          storage: 'r2',
+        },
+        201
+      );
+    } catch {
+      return jsonResponse({ error: 'Failed to finalize R2 multipart upload.' }, 500);
+    }
+  }
+
+  // Cleanup aborted multipart uploads so incomplete R2 parts do not linger
+  if (method === 'POST' && pathname === '/api/admin/upload/multipart/abort') {
+    const auth = await requireEdgeAuth(context);
+    if (auth instanceof Response) return auth;
+
+    if (!env.PORTFOLIO_R2) {
+      return getMissingR2Response();
+    }
+
+    const body = await parseJsonBody(request);
+    const uploadToken = typeof body.uploadToken === 'string' ? body.uploadToken : undefined;
+    const session = await verifyR2UploadSessionToken(env, uploadToken, auth.username);
+    if (!session) {
+      return jsonResponse(
+        { error: 'Invalid or expired upload session token.' },
+        403
+      );
+    }
+
+    try {
+      const multipart = env.PORTFOLIO_R2.resumeMultipartUpload(
+        session.objectKey,
+        session.uploadId
+      );
+      await multipart.abort();
+    } catch {
+      // Ignore already-aborted or completed multipart uploads
+    }
+
+    return jsonResponse({ ok: true });
+  }
+
   if (method === 'GET' && pathname === '/api/admin/media') {
     const auth = await requireEdgeAuth(context);
     if (auth instanceof Response) return auth;
 
-    const files = await listEdgeUploadedMedia(env);
-    return jsonResponse({ files });
+    const reqUrl = new URL(request.url);
+    const rawLimit = Number(reqUrl.searchParams.get('limit') || '50');
+    const limit = Number.isFinite(rawLimit) ? rawLimit : 50;
+    const cursor = reqUrl.searchParams.get('cursor') || undefined;
+
+    const listed = await listEdgeUploadedMedia(env, { limit, cursor });
+    return jsonResponse({
+      files: listed.files,
+      hasMore: listed.hasMore,
+      nextCursor: listed.nextCursor,
+      storage: env.PORTFOLIO_R2 ? 'r2' : 'kv',
+    });
   }
 
   if (method === 'DELETE' && pathname.startsWith('/api/admin/media/')) {
@@ -542,11 +851,31 @@ async function handleApiRequest(context: CfPagesContext): Promise<Response> {
     } catch {
       return jsonResponse({ error: 'Invalid filename' }, 400);
     }
-    if (!isSafeFilename(filename) || !env.PORTFOLIO_KV) {
-      return jsonResponse({ error: 'File not found' }, 404);
+    if (!isSafeFilename(filename)) {
+      return jsonResponse({ error: 'Invalid filename' }, 400);
+    }
+    if (!env.PORTFOLIO_R2 && !env.PORTFOLIO_KV) {
+      return jsonResponse({ error: 'Media storage is not configured' }, 503);
     }
 
-    await env.PORTFOLIO_KV.delete(`media:blob:${filename}`);
+    // Delete gracefully from R2 (new media) and KV (legacy media fallback) without failing on missing objects
+    const deletions: Promise<void>[] = [];
+    if (env.PORTFOLIO_R2) {
+      deletions.push(
+        env.PORTFOLIO_R2.delete([toR2MediaKey(filename), filename]).catch(() => {
+          // Handle missing R2 objects gracefully
+        })
+      );
+    }
+    if (env.PORTFOLIO_KV) {
+      deletions.push(
+        env.PORTFOLIO_KV.delete(`media:blob:${filename}`).catch(() => {
+          // Handle missing legacy KV records gracefully
+        })
+      );
+    }
+
+    await Promise.all(deletions);
     return jsonResponse({ ok: true });
   }
 

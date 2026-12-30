@@ -6,6 +6,8 @@ import type {
 
 export interface KVListResult {
   keys: { name: string; metadata?: Record<string, unknown> }[];
+  list_complete?: boolean;
+  cursor?: string;
 }
 
 export interface KVNamespaceLike {
@@ -22,11 +24,106 @@ export interface KVNamespaceLike {
     options?: { expirationTtl?: number; metadata?: Record<string, unknown> }
   ): Promise<void>;
   delete(key: string): Promise<void>;
-  list(options?: { prefix?: string; limit?: number }): Promise<KVListResult>;
+  list(options?: {
+    prefix?: string;
+    limit?: number;
+    cursor?: string;
+  }): Promise<KVListResult>;
+}
+
+export interface R2HTTPMetadata {
+  contentType?: string;
+  contentLanguage?: string;
+  contentDisposition?: string;
+  contentEncoding?: string;
+  cacheControl?: string;
+  cacheExpiry?: Date;
+}
+
+export type R2Range =
+  | { offset: number; length?: number }
+  | { offset?: number; length: number }
+  | { suffix: number };
+
+export interface R2ObjectLike {
+  key: string;
+  version?: string;
+  size: number;
+  etag?: string;
+  httpEtag?: string;
+  uploaded?: Date;
+  httpMetadata?: R2HTTPMetadata;
+  customMetadata?: Record<string, string>;
+  range?: R2Range;
+}
+
+export interface R2ObjectBodyLike extends R2ObjectLike {
+  body: ReadableStream<Uint8Array>;
+  bodyUsed?: boolean;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  text(): Promise<string>;
+}
+
+export interface R2ObjectsLike {
+  objects: R2ObjectLike[];
+  truncated: boolean;
+  cursor?: string;
+  delimitedPrefixes?: string[];
+}
+
+export interface R2UploadedPart {
+  partNumber: number;
+  etag: string;
+}
+
+export interface R2MultipartUploadLike {
+  key: string;
+  uploadId: string;
+  uploadPart(
+    partNumber: number,
+    value: ReadableStream | ArrayBuffer | ArrayBufferView | string | Blob
+  ): Promise<R2UploadedPart>;
+  abort(): Promise<void>;
+  complete(uploadedParts: R2UploadedPart[]): Promise<R2ObjectLike>;
+}
+
+export interface R2PutOptions {
+  httpMetadata?: R2HTTPMetadata | Headers;
+  customMetadata?: Record<string, string>;
+}
+
+export interface R2GetOptions {
+  range?: R2Range | Headers;
+}
+
+export interface R2ListOptions {
+  limit?: number;
+  prefix?: string;
+  cursor?: string;
+  delimiter?: string;
+  include?: ('httpMetadata' | 'customMetadata')[];
+}
+
+export interface R2BucketLike {
+  head(key: string): Promise<R2ObjectLike | null>;
+  get(key: string, options?: R2GetOptions): Promise<R2ObjectBodyLike | null>;
+  put(
+    key: string,
+    value: ReadableStream | ArrayBuffer | ArrayBufferView | string | Blob | null,
+    options?: R2PutOptions
+  ): Promise<R2ObjectLike | null>;
+  delete(keys: string | string[]): Promise<void>;
+  list(options?: R2ListOptions): Promise<R2ObjectsLike>;
+  createMultipartUpload(
+    key: string,
+    options?: R2PutOptions
+  ): Promise<R2MultipartUploadLike>;
+  resumeMultipartUpload(key: string, uploadId: string): R2MultipartUploadLike;
 }
 
 export interface CfEnv {
   PORTFOLIO_KV?: KVNamespaceLike;
+  PORTFOLIO_R2?: R2BucketLike;
   ADMIN_USERNAME?: string;
   ADMIN_PASSWORD?: string;
   SESSION_SECRET?: string;
@@ -684,31 +781,321 @@ export async function writeStoredEdgeAdminAuth(
   await env.PORTFOLIO_KV.put('sys:admin_auth', JSON.stringify(record));
 }
 
-export async function listEdgeUploadedMedia(
-  env: CfEnv
-): Promise<UploadedMediaRecord[]> {
-  if (!env.PORTFOLIO_KV) return [];
-  const listed = await env.PORTFOLIO_KV.list({ prefix: 'media:blob:', limit: 200 });
-  const records: UploadedMediaRecord[] = [];
-  for (const key of listed.keys) {
-    const filename = key.name.slice('media:blob:'.length);
-    const meta = (key.metadata || {}) as Partial<UploadedMediaRecord>;
-    records.push({
-      filename,
-      url: `/uploads/${filename}`,
-      size: typeof meta.size === 'number' ? meta.size : 0,
-      kind:
-        meta.kind === 'video' || meta.kind === 'document' ? meta.kind : 'image',
-      createdAt:
-        typeof meta.createdAt === 'string'
-          ? meta.createdAt
-          : new Date().toISOString(),
-    });
+export const R2_MEDIA_PREFIX = 'media/';
+
+export function toR2MediaKey(filename: string): string {
+  return `${R2_MEDIA_PREFIX}${filename}`;
+}
+
+export function sanitizeOriginalFilename(name: string): string {
+  const base = (name || '').split(/[\\/]/).pop() || '';
+  const cleaned = base.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').trim();
+  return cleaned.slice(0, 160) || 'upload';
+}
+
+export function inferMediaKind(
+  filename: string,
+  contentType?: string
+): 'image' | 'video' | 'document' {
+  const lower = filename.toLowerCase();
+  const ct = (contentType || '').toLowerCase();
+  if (
+    lower.endsWith('.mp4') ||
+    lower.endsWith('.webm') ||
+    ct.startsWith('video/')
+  ) {
+    return 'video';
   }
+  if (
+    lower.endsWith('.pdf') ||
+    lower.endsWith('.json') ||
+    ct === 'application/pdf' ||
+    ct.includes('json')
+  ) {
+    return 'document';
+  }
+  return 'image';
+}
+
+export function resolveServedContentType(
+  filename: string,
+  storedContentType?: string
+): string {
+  const lowerName = filename.toLowerCase();
+  if (lowerName.endsWith('.pdf') || storedContentType === 'application/pdf') {
+    return 'application/pdf';
+  }
+  if (lowerName.endsWith('.json')) {
+    return 'application/json; charset=utf-8';
+  }
+  if (lowerName.endsWith('.ico')) {
+    return 'image/x-icon';
+  }
+  if (storedContentType && storedContentType.trim().length > 0) {
+    return storedContentType;
+  }
+  if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+  if (lowerName.endsWith('.png')) return 'image/png';
+  if (lowerName.endsWith('.webp')) return 'image/webp';
+  if (lowerName.endsWith('.gif')) return 'image/gif';
+  if (lowerName.endsWith('.mp4')) return 'video/mp4';
+  if (lowerName.endsWith('.webm')) return 'video/webm';
+  return 'application/octet-stream';
+}
+
+export interface R2UploadSessionPayload {
+  uploadId: string;
+  objectKey: string;
+  filename: string;
+  originalFilename: string;
+  contentType: string;
+  kind: 'image' | 'video' | 'document';
+  size: number;
+  createdAt: string;
+  username: string;
+  exp: number;
+}
+
+const R2_MULTIPART_TOKEN_TTL_MS = 1000 * 60 * 60; // 1 hour
+
+export async function createR2UploadSessionToken(
+  env: CfEnv,
+  payload: Omit<R2UploadSessionPayload, 'exp'>
+): Promise<string> {
+  const secret = await getSigningSecret(env);
+  const fullPayload: R2UploadSessionPayload = {
+    ...payload,
+    exp: Date.now() + R2_MULTIPART_TOKEN_TTL_MS,
+  };
+  const payloadB64 = toBase64Url(JSON.stringify(fullPayload));
+  const sig = await hmacSha256Hex(secret, `r2-mpu:${payloadB64}`);
+  return `${payloadB64}.${sig}`;
+}
+
+export async function verifyR2UploadSessionToken(
+  env: CfEnv,
+  token: string | undefined,
+  expectedUsername: string
+): Promise<R2UploadSessionPayload | null> {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sig] = parts;
+  const secret = await getSigningSecret(env);
+  const expectedSig = await hmacSha256Hex(secret, `r2-mpu:${payloadB64}`);
+  if (!(await timingSafeStringEqual(sig, expectedSig))) {
+    return null;
+  }
+  const decoded = fromBase64Url(payloadB64);
+  if (!decoded) return null;
+  try {
+    const parsed = JSON.parse(decoded) as Partial<R2UploadSessionPayload>;
+    if (
+      !parsed.uploadId ||
+      !parsed.objectKey ||
+      !parsed.filename ||
+      !isSafeFilename(parsed.filename) ||
+      parsed.objectKey !== toR2MediaKey(parsed.filename) ||
+      !parsed.username ||
+      parsed.username !== expectedUsername ||
+      typeof parsed.exp !== 'number' ||
+      Date.now() > parsed.exp ||
+      typeof parsed.size !== 'number' ||
+      parsed.size <= 0
+    ) {
+      return null;
+    }
+    return {
+      uploadId: parsed.uploadId,
+      objectKey: parsed.objectKey,
+      filename: parsed.filename,
+      originalFilename: sanitizeOriginalFilename(
+        parsed.originalFilename || parsed.filename
+      ),
+      contentType: parsed.contentType || 'application/octet-stream',
+      kind:
+        parsed.kind === 'video' || parsed.kind === 'document'
+          ? parsed.kind
+          : 'image',
+      size: parsed.size,
+      createdAt: parsed.createdAt || new Date().toISOString(),
+      username: parsed.username,
+      exp: parsed.exp,
+    };
+  } catch {
+    return null;
+  }
+}
+
+interface MediaListCursorState {
+  phase: 'r2' | 'kv';
+  cursor?: string;
+}
+
+function encodeMediaCursor(state: MediaListCursorState): string {
+  return toBase64Url(JSON.stringify(state));
+}
+
+function decodeMediaCursor(raw: string | undefined): MediaListCursorState | null {
+  if (!raw) return null;
+  const decoded = fromBase64Url(raw);
+  if (!decoded) return null;
+  try {
+    const parsed = JSON.parse(decoded) as Partial<MediaListCursorState>;
+    if (parsed.phase === 'r2' || parsed.phase === 'kv') {
+      return {
+        phase: parsed.phase,
+        cursor: typeof parsed.cursor === 'string' ? parsed.cursor : undefined,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export interface PaginatedMediaResult {
+  files: UploadedMediaRecord[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+export async function listEdgeUploadedMedia(
+  env: CfEnv,
+  options: { limit?: number; cursor?: string } = {}
+): Promise<PaginatedMediaResult> {
+  const limit = Math.min(Math.max(Math.floor(options.limit || 50), 1), 100);
+  const decodedCursor = decodeMediaCursor(options.cursor);
+  const records: UploadedMediaRecord[] = [];
+  const seenFilenames = new Set<string>();
+
+  let nextCursor: string | null = null;
+  let shouldListKv = decodedCursor?.phase === 'kv';
+  let kvCursor: string | undefined =
+    decodedCursor?.phase === 'kv' ? decodedCursor.cursor : undefined;
+
+  // 1. List R2 objects first (metadata only — never loads object bodies)
+  if (!shouldListKv && env.PORTFOLIO_R2) {
+    try {
+      const r2Listed = await env.PORTFOLIO_R2.list({
+        prefix: R2_MEDIA_PREFIX,
+        limit,
+        cursor: decodedCursor?.phase === 'r2' ? decodedCursor.cursor : undefined,
+        include: ['httpMetadata', 'customMetadata'],
+      });
+
+      for (const obj of r2Listed.objects) {
+        if (!obj.key.startsWith(R2_MEDIA_PREFIX)) continue;
+        const filename = obj.key.slice(R2_MEDIA_PREFIX.length);
+        if (!isSafeFilename(filename)) continue;
+
+        const custom = obj.customMetadata || {};
+        const contentType = resolveServedContentType(
+          filename,
+          obj.httpMetadata?.contentType
+        );
+        const kind =
+          custom.kind === 'video' || custom.kind === 'document' || custom.kind === 'image'
+            ? custom.kind
+            : inferMediaKind(filename, contentType);
+        const createdAt =
+          typeof custom.createdAt === 'string' && custom.createdAt
+            ? custom.createdAt
+            : obj.uploaded instanceof Date
+              ? obj.uploaded.toISOString()
+              : new Date().toISOString();
+
+        seenFilenames.add(filename);
+        records.push({
+          filename,
+          originalFilename: custom.originalFilename || undefined,
+          objectKey: obj.key,
+          contentType,
+          url: `/uploads/${filename}`,
+          size: typeof obj.size === 'number' ? obj.size : 0,
+          kind,
+          createdAt,
+          storage: 'r2',
+        });
+      }
+
+      if (r2Listed.truncated && r2Listed.cursor) {
+        nextCursor = encodeMediaCursor({ phase: 'r2', cursor: r2Listed.cursor });
+      } else if (env.PORTFOLIO_KV) {
+        // R2 listing finished; include legacy KV records in remaining page budget or next page
+        shouldListKv = true;
+      }
+    } catch {
+      // If R2 listing fails transiently, fall back to listing legacy KV media
+      if (env.PORTFOLIO_KV) {
+        shouldListKv = true;
+      }
+    }
+  } else if (!env.PORTFOLIO_R2 && env.PORTFOLIO_KV) {
+    shouldListKv = true;
+  }
+
+  // 2. Append legacy KV media records (backward compatibility) without loading values
+  if (shouldListKv && env.PORTFOLIO_KV) {
+    const remaining = limit - records.length;
+    if (remaining <= 0) {
+      nextCursor = encodeMediaCursor({ phase: 'kv', cursor: kvCursor });
+    } else {
+      try {
+        const kvListed = await env.PORTFOLIO_KV.list({
+          prefix: 'media:blob:',
+          limit: remaining,
+          cursor: kvCursor,
+        });
+
+        for (const key of kvListed.keys) {
+          const filename = key.name.slice('media:blob:'.length);
+          if (!isSafeFilename(filename) || seenFilenames.has(filename)) continue;
+          seenFilenames.add(filename);
+
+          const meta = (key.metadata || {}) as Partial<UploadedMediaRecord> & {
+            contentType?: string;
+          };
+          const contentType = resolveServedContentType(filename, meta.contentType);
+          records.push({
+            filename,
+            originalFilename:
+              typeof meta.originalFilename === 'string'
+                ? meta.originalFilename
+                : undefined,
+            contentType,
+            url: `/uploads/${filename}`,
+            size: typeof meta.size === 'number' ? meta.size : 0,
+            kind:
+              meta.kind === 'video' || meta.kind === 'document' || meta.kind === 'image'
+                ? meta.kind
+                : inferMediaKind(filename, contentType),
+            createdAt:
+              typeof meta.createdAt === 'string'
+                ? meta.createdAt
+                : new Date().toISOString(),
+            storage: 'kv',
+          });
+        }
+
+        if (kvListed.list_complete === false && kvListed.cursor) {
+          nextCursor = encodeMediaCursor({ phase: 'kv', cursor: kvListed.cursor });
+        }
+      } catch {
+        // Keep already collected R2 records if KV list fails transiently
+      }
+    }
+  }
+
   records.sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
-  return records;
+
+  return {
+    files: records,
+    hasMore: Boolean(nextCursor),
+    nextCursor,
+  };
 }
 
 export function isSafeFilename(filename: string): boolean {

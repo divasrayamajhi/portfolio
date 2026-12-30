@@ -189,12 +189,26 @@ export function listUploadedMedia(): UploadedMediaRecord[] {
     let kind: UploadedMediaRecord['kind'] = 'image';
     if (ext === '.mp4' || ext === '.webm') kind = 'video';
     else if (ext === '.pdf' || ext === '.json') kind = 'document';
+
+    let contentType = 'application/octet-stream';
+    if (ext === '.jpg' || ext === '.jpeg') contentType = 'image/jpeg';
+    else if (ext === '.png') contentType = 'image/png';
+    else if (ext === '.webp') contentType = 'image/webp';
+    else if (ext === '.gif') contentType = 'image/gif';
+    else if (ext === '.ico') contentType = 'image/x-icon';
+    else if (ext === '.mp4') contentType = 'video/mp4';
+    else if (ext === '.webm') contentType = 'video/webm';
+    else if (ext === '.pdf') contentType = 'application/pdf';
+    else if (ext === '.json') contentType = 'application/json; charset=utf-8';
+
     records.push({
       filename: entry.name,
+      contentType,
       url: `/uploads/${entry.name}`,
       size: stat.size,
       kind,
       createdAt: stat.birthtime.toISOString(),
+      storage: 'local',
     });
   }
   records.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());

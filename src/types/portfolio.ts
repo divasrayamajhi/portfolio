@@ -316,8 +316,12 @@ export interface SecurityOverviewResponse {
 
 export interface UploadedMediaRecord {
   filename: string;
+  originalFilename?: string;
+  objectKey?: string;
+  contentType?: string;
   url: string;
   size: number;
   kind: 'image' | 'video' | 'document';
   createdAt: string;
+  storage?: 'r2' | 'kv' | 'local';
 }

@@ -174,6 +174,11 @@ export function AdminDashboard({
   // Media library state
   const [mediaFiles, setMediaFiles] = useState<UploadedMediaRecord[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
+  const [mediaLoadingMore, setMediaLoadingMore] = useState(false);
+  const [mediaHasMore, setMediaHasMore] = useState(false);
+  const [mediaNextCursor, setMediaNextCursor] = useState<string | null>(null);
+  const [mediaError, setMediaError] = useState('');
+  const [deletingMedia, setDeletingMedia] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState('');
 
   // Security panel state
@@ -197,20 +202,63 @@ export function AdminDashboard({
     setErrorMessage('');
   };
 
-  const fetchMediaLibrary = useCallback(async () => {
-    setMediaLoading(true);
-    try {
-      const res = await fetch('/api/admin/media', {
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setMediaFiles(data.files || []);
+  const fetchMediaLibrary = useCallback(
+    async (cursor?: string) => {
+      const isLoadMore = Boolean(cursor);
+      if (isLoadMore) {
+        setMediaLoadingMore(true);
+      } else {
+        setMediaLoading(true);
       }
-    } finally {
-      setMediaLoading(false);
-    }
-  }, [authToken]);
+      setMediaError('');
+      try {
+        const params = new URLSearchParams({ limit: '48' });
+        if (cursor) params.set('cursor', cursor);
+        const res = await fetch(`/api/admin/media?${params.toString()}`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        if (!res.ok) {
+          let errMsg = `Failed to load media library (${res.status}).`;
+          try {
+            const errData = await res.json();
+            if (typeof errData?.error === 'string') errMsg = errData.error;
+          } catch {
+            // keep default error message
+          }
+          setMediaError(errMsg);
+          return;
+        }
+        const data = await res.json();
+        const incoming: UploadedMediaRecord[] = Array.isArray(data.files) ? data.files : [];
+        if (isLoadMore) {
+          setMediaFiles((prev) => {
+            const seen = new Set(prev.map((item) => item.filename));
+            const merged = [...prev];
+            for (const item of incoming) {
+              if (!seen.has(item.filename)) {
+                seen.add(item.filename);
+                merged.push(item);
+              }
+            }
+            return merged;
+          });
+        } else {
+          setMediaFiles(incoming);
+        }
+        setMediaHasMore(Boolean(data.hasMore && data.nextCursor));
+        setMediaNextCursor(typeof data.nextCursor === 'string' ? data.nextCursor : null);
+      } catch {
+        setMediaError('Network error while loading media library.');
+      } finally {
+        if (isLoadMore) {
+          setMediaLoadingMore(false);
+        } else {
+          setMediaLoading(false);
+        }
+      }
+    },
+    [authToken]
+  );
 
   const fetchSecurity = useCallback(async () => {
     setSecurityLoading(true);
@@ -326,12 +374,29 @@ export function AdminDashboard({
   };
 
   const handleDeleteMedia = async (filename: string) => {
-    const res = await fetch(`/api/admin/media/${encodeURIComponent(filename)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
-    if (res.ok) {
-      setMediaFiles((prev) => prev.filter((f) => f.filename !== filename));
+    setDeletingMedia(filename);
+    setMediaError('');
+    try {
+      const res = await fetch(`/api/admin/media/${encodeURIComponent(filename)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        setMediaFiles((prev) => prev.filter((f) => f.filename !== filename));
+      } else {
+        let errMsg = 'Failed to delete media file.';
+        try {
+          const data = await res.json();
+          if (typeof data?.error === 'string') errMsg = data.error;
+        } catch {
+          // keep default message
+        }
+        setMediaError(errMsg);
+      }
+    } catch {
+      setMediaError('Network error while deleting media file.');
+    } finally {
+      setDeletingMedia(null);
     }
   };
 
@@ -2403,7 +2468,7 @@ export function AdminDashboard({
               <div>
                 <h2 className="text-xl font-bold text-white">Uploaded Media Library</h2>
                 <p className="text-xs text-zinc-400 mt-1">
-                  Upload images, background textures, showcase videos, or PDF resumes directly to your server and copy their URLs anywhere.
+                  Upload images, background textures, showcase videos, or PDF resumes directly to Cloudflare R2 and copy their URLs anywhere. Legacy KV media remains accessible automatically.
                 </p>
               </div>
 
@@ -2413,10 +2478,19 @@ export function AdminDashboard({
                   value=""
                   onChange={() => fetchMediaLibrary()}
                   authToken={authToken}
-                  accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,application/pdf,application/json,.json"
-                  hint="Max 50MB · JPG, PNG, WebP, GIF, MP4, WebM, PDF, JSON"
+                  accept="image/jpeg,image/png,image/webp,image/gif,image/x-icon,.ico,video/mp4,video/webm,application/pdf,application/json,.json"
+                  hint="Max 250MB · JPG, PNG, WebP, GIF, ICO, MP4, WebM, PDF, JSON"
                 />
               </div>
+
+              {mediaError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-md bg-red-950/40 border border-red-500/40 text-xs text-red-200"
+                >
+                  {mediaError}
+                </div>
+              )}
 
               {mediaLoading ? (
                 <div className="py-12 flex justify-center text-zinc-400">
@@ -2427,72 +2501,128 @@ export function AdminDashboard({
                   No custom files uploaded yet. Upload your first photo, texture, reel video, or resume PDF above.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {mediaFiles.map((file) => (
-                    <div
-                      key={file.filename}
-                      className="rounded-lg border border-zinc-800 bg-[#0E0E12] overflow-hidden flex flex-col"
-                    >
-                      <div className="h-40 bg-zinc-950 flex items-center justify-center overflow-hidden">
-                        {file.kind === 'video' ? (
-                          <video
-                            src={file.url}
-                            controls
-                            muted
-                            className="w-full h-full object-cover"
-                          />
-                        ) : file.kind === 'document' ? (
-                          <span className="text-xs font-mono text-violet-300 uppercase">
-                            {file.filename.toLowerCase().endsWith('.json')
-                              ? 'JSON Animation'
-                              : 'PDF Document'}
-                          </span>
-                        ) : (
-                          <img
-                            src={file.url}
-                            alt={file.filename}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        )}
-                      </div>
-                      <div className="p-3.5 space-y-2">
-                        <p className="text-xs font-mono text-zinc-300 truncate">{file.filename}</p>
-                        <div className="flex items-center justify-between text-[11px] text-zinc-500 tabular-nums">
-                          <span>{(file.size / 1024).toFixed(1)} KB</span>
-                          <span>{file.kind.toUpperCase()}</span>
-                        </div>
-                        <div className="flex items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => handleCopyUrl(file.url)}
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 cursor-pointer"
-                          >
-                            {copiedUrl === file.url ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                Copied
-                              </>
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {mediaFiles.map((file) => {
+                      const formattedSize =
+                        file.size >= 1024 * 1024
+                          ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+                          : `${(file.size / 1024).toFixed(1)} KB`;
+                      const storageLabel =
+                        file.storage === 'r2'
+                          ? 'R2'
+                          : file.storage === 'kv'
+                            ? 'KV Legacy'
+                            : file.storage === 'local'
+                              ? 'Local'
+                              : '';
+
+                      return (
+                        <div
+                          key={file.filename}
+                          className="rounded-lg border border-zinc-800 bg-[#0E0E12] overflow-hidden flex flex-col"
+                        >
+                          <div className="h-40 bg-zinc-950 flex items-center justify-center overflow-hidden">
+                            {file.kind === 'video' ? (
+                              <video
+                                src={file.url}
+                                controls
+                                muted
+                                preload="metadata"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : file.kind === 'document' ? (
+                              <span className="text-xs font-mono text-violet-300 uppercase">
+                                {file.filename.toLowerCase().endsWith('.json')
+                                  ? 'JSON Animation'
+                                  : 'PDF Document'}
+                              </span>
                             ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                Copy URL
-                              </>
+                              <img
+                                src={file.url}
+                                alt={file.originalFilename || file.filename}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
                             )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteMedia(file.filename)}
-                            aria-label="Delete uploaded file"
-                            className="p-1.5 rounded border border-zinc-800 text-zinc-400 hover:text-red-400 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </div>
+                          <div className="p-3.5 space-y-2">
+                            <div className="min-w-0">
+                              <p
+                                className="text-xs font-medium text-zinc-200 truncate"
+                                title={file.originalFilename || file.filename}
+                              >
+                                {file.originalFilename || file.filename}
+                              </p>
+                              {file.originalFilename && file.originalFilename !== file.filename && (
+                                <p
+                                  className="text-[10px] font-mono text-zinc-500 truncate mt-0.5"
+                                  title={file.filename}
+                                >
+                                  {file.filename}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-zinc-500 tabular-nums">
+                              <span>{formattedSize}</span>
+                              <span>
+                                {file.kind.toUpperCase()}
+                                {storageLabel ? ` · ${storageLabel}` : ''}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => handleCopyUrl(file.url)}
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 cursor-pointer"
+                              >
+                                {copiedUrl === file.url ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                    Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    Copy URL
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingMedia === file.filename}
+                                onClick={() => handleDeleteMedia(file.filename)}
+                                aria-label="Delete uploaded file"
+                                className="p-1.5 rounded border border-zinc-800 text-zinc-400 hover:text-red-400 disabled:opacity-50 cursor-pointer"
+                              >
+                                {deletingMedia === file.filename ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                      </div>
+                      );
+                    })}
+                  </div>
+
+                  {mediaHasMore && mediaNextCursor && (
+                    <div className="flex justify-center pt-2">
+                      <button
+                        type="button"
+                        disabled={mediaLoadingMore}
+                        onClick={() => fetchMediaLibrary(mediaNextCursor)}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-xs font-medium text-zinc-200 cursor-pointer transition-colors"
+                      >
+                        {mediaLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>{mediaLoadingMore ? 'Loading more...' : 'Load More Media'}</span>
+                      </button>
                     </div>
-                  ))}
-                </div>
+                  )}
+                </>
               )}
             </div>
           )}
